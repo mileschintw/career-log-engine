@@ -719,10 +719,27 @@ class RulingsHitsTest(Log):
             "unreadable: outputs/reports/2031-01-03-latin.md (not UTF-8 text: read it yourself against every ruling)",
             "OK: 2 outputs, 3 rulings, 1 hits"])
 
-    def test_scoped_takes_entries_only(self):
-        code, lines = self.run_tool("rulings-hits", "profile.md", "--root", self.root)
-        self.assertEqual(code, 2)
-        self.assertTrue(lines[0].startswith("FAIL: not an entry of"), lines)
+    def test_scoped_to_profile(self):
+        self.write("profile.md", "# Profile\n\n## Education\n\n### Conflicts\n"
+                   "- Settled: use \"Jun 2031\", not \"Mar 2031\" (the graduation date). (src)\n")
+        self.write("outputs/resumes/backend.tex", "\\item Expected Mar 2031\n")
+        want = ["ruling: profile.md:6: Settled: use \"Jun 2031\", not \"Mar 2031\" (the graduation date). (src)",
+                "check: outputs/resumes/backend against profile.md:6; hit wrong outputs/resumes/backend.tex:1 \"Mar 2031\"",
+                "OK: 1 outputs, 1 rulings, 1 hits"]
+        for arg in ("profile.md", os.path.join(self.root, "profile.md")):
+            self.assertEqual(self.run_tool("rulings-hits", arg, "--root", self.root), (0, want))
+        # beside an entry, both files' rulings are read; an entry alone leaves profile.md's out
+        code, lines = self.run_tool("rulings-hits", W_PATH, "profile.md", "--root", self.root)
+        self.assertEqual((code, [l for l in lines if l.startswith("check:")]), (0, want[1:2]))
+        code, lines = self.run_tool("rulings-hits", W_PATH, "--root", self.root)
+        self.assertEqual((code, [l for l in lines if "profile.md" in l]), (0, []))
+
+    def test_scoped_takes_entries_and_profile_only(self):
+        for arg in ("direction.md", "stories.md"):
+            self.write(arg, "# X\n")
+            code, lines = self.run_tool("rulings-hits", arg, "--root", self.root)
+            self.assertEqual(code, 2)
+            self.assertTrue(lines[0].startswith("FAIL: not an entry of"), lines)
 
 
 class RefsTest(Log):

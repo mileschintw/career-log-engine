@@ -164,8 +164,8 @@ entry is over the threshold at more than THRESHOLD tokens, half of what Read ret
     unit; a `## Risks...` section is not read. Only quoted wordings are matched: a pair with no hit can
     still state the ruled-out claim in other words;
   - `OK: <n> outputs, <n> rulings, <n> pairs, <n> hits`. Exit 0.
-  With `<entry>...` (the end of a mode that wrote or changed those entries' `## Conflicts` rulings,
-  SKILL.md › Checks at the end), it reads only those entries' rulings (profile.md's left out),
+  With `<entry>...`, each an entry or profile.md (the end of a run that wrote or changed those
+  files' rulings, SKILL.md › Checks at the end), it reads only those files' rulings,
   against the outputs a later run still changes: the targets (a target run overwrites one in place;
   a version sent earlier stays at its commit) and the reports that are not Archived. Application
   folders (write freezes one once the user sends it, and no file records whether they have) and
@@ -1294,6 +1294,14 @@ def rel_entry(root, full):
     return rel if os.path.isfile(full) and ENTRY_PATH.fullmatch(rel) else None
 
 
+def ruled_arg(root, arg):
+    """entry_arg's path, or "profile.md" for the Log's own: the files that hold rulings."""
+    profile = os.path.realpath(os.path.join(root, "profile.md"))
+    if logfiles.arg_path(root, arg, lambda full: os.path.isfile(full) and os.path.realpath(full) == profile):
+        return "profile.md"
+    return entry_arg(root, arg)
+
+
 def entry_arg(root, arg):
     """The entry's /-separated path relative to root, from a path relative to root or the cwd
     (logfiles.arg_path)."""
@@ -1661,10 +1669,10 @@ def is_frozen(root, name):
 
 
 def cmd_rulings_hits_scoped(root, scope):
-    """rulings-hits <entry>...: only those entries' rulings, against the outputs a later run still
-    changes, with their wrong and do-not-use hits."""
+    """rulings-hits <entry>...: only those files' rulings (entries, or profile.md), against the
+    outputs a later run still changes, with their wrong and do-not-use hits."""
     entries = {e.path: e for e in load(root)}
-    found = [r for r in rulings(root, [entries[p] for p in scope if p in entries]) if r[0] != "profile.md"]
+    found = [r for r in rulings(root, [entries[p] for p in scope if p in entries]) if r[0] in scope]
     for path, n, line in found:
         print("ruling: %s:%d: %s" % (path, n, line))
     quotes = [ruling_quotes(line) for _, _, line in found]
@@ -4826,7 +4834,7 @@ def main(argv):
         if cmd == "check":
             return cmd_check(root, today, [entry_arg(root, a) for a in rest] if consolidated else None)
         if cmd == "rulings-hits":
-            return cmd_rulings_hits_scoped(root, [entry_arg(root, a) for a in rest]) if rest else cmd_rulings_hits(root)
+            return cmd_rulings_hits_scoped(root, [ruled_arg(root, a) for a in rest]) if rest else cmd_rulings_hits(root)
         if cmd == "story-coverage":
             if "--interviewers" in opts and not re.fullmatch(r"[1-9][0-9]*", opts["--interviewers"]):
                 return bad("--interviewers takes a whole number, 1 or more: the stage's interviewers")
