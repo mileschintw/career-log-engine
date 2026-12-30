@@ -627,7 +627,7 @@ class RulingsHitsTest(Log):
     def test_ruling_with_a_parenthesis_inside(self):
         """Only the trailing (why) and (source) are cut off: a parenthesis before the wrong side keeps it."""
         self.assertEqual(entries.ruling_quotes('Settled: use "12 ms" (wall-clock), not "8 ms" (single run). (src)'),
-                         [("right", "12 ms", "12ms"), ("wrong", "8 ms", "8ms")])
+                         [("right", "12 ms", "12 ms"), ("wrong", "8 ms", "8 ms")])
         self.assertEqual(entries.ruling_quotes('Settled: do not use "X beat Y" (no run, not "beat"). (src)'),
                          [("do-not-use", "X beat Y", "x beat y")])
         self.assertEqual([q[0] for q in entries.ruling_quotes('Settled: use "A1" for the 2031 (Q3) launch, "B1" for'
@@ -686,6 +686,47 @@ class RulingsHitsTest(Log):
             " \"820 ms\"" % W_PATH,
             "left out: 2 frozen outputs (application folders and Archived reports, frozen once sent): audit reads them",
             "OK: 2 outputs, 3 rulings, 4 hits"])
+
+    def wrong_hits(self, wrong, md=None, tex=None):
+        """The `check:` lines of a scoped run whose one ruling rules `wrong` out, over one target's files."""
+        self.write(W_PATH, entry(body="\n## Conflicts\n- Settled: use \"none of these\", not \"%s\" (why). (src)\n" % wrong))
+        for ext, text in (("md", md), ("tex", tex)):
+            self.write("outputs/resumes/general." + ext, text or "")
+        code, lines = self.run_tool("rulings-hits", W_PATH, "--root", self.root)
+        self.assertEqual(code, 0)
+        return [l.split("; ", 1)[1] for l in lines if l.startswith("check:")]
+
+    def test_a_date_in_a_range(self):
+        """Both ends of a range match, though a word follows the first one's year."""
+        for wrong in ("May 2031", "Aug 2031"):
+            for dash in ("–", "-", "to"):
+                self.assertEqual(self.wrong_hits(wrong, md="# General\n\nIntern, May 2031 %s Aug 2031\n" % dash),
+                                 ['hit wrong outputs/resumes/general.md:3 "%s"' % wrong], (wrong, dash))
+            self.assertEqual(self.wrong_hits(wrong, md="# General\n", tex="\\item Intern \\hfill May 2031 -- Aug 2031\n"),
+                             ['hit wrong outputs/resumes/general.tex:1 "%s"' % wrong], wrong)
+
+    def test_a_number_before_a_word(self):
+        """A number's space is matched whether a word or a unit follows; only the unit's may be left out."""
+        for wrong, text in (("Mar 2031", "Shipped in Mar 2031 the billing service"), ("top 10", "A top 10 finish"),
+                            ("production users", "Served 500 production users"), ("820 ms", "Cut 820ms off"),
+                            ("820ms", "Cut 820 ms off"), ("2000 ms", "Cut 2000ms off"), ("2000ms", "Cut 2000 ms off"),
+                            ("30%", "Cut 30 % off"), ("30 %", "Cut 30% off")):
+            self.assertEqual(self.wrong_hits(wrong, md=text + "\n"),
+                             ['hit wrong outputs/resumes/general.md:1 "%s"' % wrong], (wrong, text))
+        for wrong, text in (("May 2031", "Build May 20312"), ("820", "Cut 820ms off"), ("20 ms", "Cut 820 ms off"),
+                            ("820 m", "Cut 820 ms off")):
+            self.assertEqual(self.wrong_hits(wrong, md=text + "\n"), [], (wrong, text))   # whole words only
+
+    def test_a_row_names_a_title_with_a_number(self):
+        """A provenance cell that is a run of a title's words names its entry, a number at its edge included."""
+        self.write("entries/2031-02-lamp.md", entry(title="Summer 2031 internship: cut 820 ms", body="\n## Conflicts\n"
+                                                    "- Settled: do not use \"lantern\" (why). (src)\n"))
+        for cell in ("Summer 2031", "internship", "820ms", "cut 820 ms", "2031-02-lamp"):
+            self.write("outputs/resumes/general.md", "| Claim | Entry section | Source |\n|---|---|---|\n| a | %s › Results"
+                       " | src |\n" % cell)
+            lines = self.hits()
+            self.assertIn("check: outputs/resumes/general against entries/2031-02-lamp.md:20", lines, cell)
+            self.assertFalse([l for l in lines if l.startswith("unresolved:")], cell)
 
     def test_scoped_to_an_entry_with_no_hit(self):
         self.scoped_outputs()
