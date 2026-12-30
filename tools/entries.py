@@ -1480,16 +1480,24 @@ def outputs(root):
 
 def plain(text, tex=False):
     """Text as rulings-hits matches it: LaTeX markup dropped (tex), lowercase, without `*`, curly
-    apostrophes straight, each run of
-    hyphens, dashes and spaces one space, and no space between a number and its unit."""
+    apostrophes straight, and each run of hyphens, dashes and spaces one space. words_pattern matches
+    a wording in it."""
     if tex:
         text = "\n".join(logfiles.tex_uncomment(line) for line in text.split("\n"))
         text = re.sub(r"\\[,;:! ]", " ", text)
         text = re.sub(r"\\([%&$#_{}])", r"\1", text)
         text = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?", " ", text).replace("{", "").replace("}", "").replace("~", " ")
     text = text.replace("*", "").replace("`", "").replace("’", "'").replace("‘", "'").casefold()
-    text = re.sub(r"[\s\-‐‑‒–—]+", " ", text)
-    return re.sub(r"(\d) (?=[^\W\d_]|%)", r"\1", text)
+    return re.sub(r"[\s\-‐‑‒–—]+", " ", text)
+
+
+def words_pattern(q):
+    """A plain wording as a regex on plain text. The space between a number and the letter or % after it
+    is optional, in the wording and the text alike (820 ms, 820ms); it stays in the text, since the
+    word after a number is not always its unit (May 2031 to Aug 2031)."""
+    parts = re.split(r"(?<=\d) ?(?=[^\W\d_]|%)", q)
+    # ` +`: an empty line between two words of it adds a space
+    return " *".join(" +".join(re.escape(w) for w in p.split(" ")) for p in parts)
 
 
 def output_text(root, path):
@@ -1543,8 +1551,9 @@ def cited_entries(entries, provenance_text):
             if len(part) < 2:
                 continue
             for e, stems, title, title_head in keys:
-                if part in stems or re.search(words_re % re.escape(part), title) or (
-                        len(title_head) >= 3 and re.search(words_re % re.escape(title_head), part)):
+                if any(re.fullmatch(words_pattern(part), s) for s in stems) or re.search(
+                        words_re % words_pattern(part), title) or (
+                        len(title_head) >= 3 and re.search(words_re % words_pattern(title_head), part)):
                     found.add(e.path)
         if found or re.search(r"\b(?:profile|direction)\b", piece, re.I):
             return found
@@ -1600,8 +1609,7 @@ def ruling_quotes(line):
 def quote_pattern(q):
     """A wording as a regex on plain text: whole words where it starts or ends with a letter or digit."""
     edge = lambda c: c.isascii() and c.isalnum()
-    body = r" +".join(re.escape(w) for w in q.split(" "))   # an empty line between two words of it adds a space
-    return (r"(?<![a-z0-9])" if edge(q[0]) else "") + body + (r"(?![a-z0-9])" if edge(q[-1]) else "")
+    return (r"(?<![a-z0-9])" if edge(q[0]) else "") + words_pattern(q) + (r"(?![a-z0-9])" if edge(q[-1]) else "")
 
 
 def output_texts(root, files):
