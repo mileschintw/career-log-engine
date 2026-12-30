@@ -5,7 +5,7 @@
   python3 -I tools/entries.py check [--consolidated <entry>...]
   python3 -I tools/entries.py refs <entry>
   python3 -I tools/entries.py links-since <entry>
-  python3 -I tools/entries.py rulings-hits [<entry>...]
+  python3 -I tools/entries.py rulings-hits [<entry>|profile.md ...]
 
 (Windows: py -3 -I.) Every subcommand takes --root <root>, the Log's root, by default the folder
 above this script's. <entry> is an entry's path, relative to <root> (`entries/2031-04-widget.md`)
@@ -4722,7 +4722,7 @@ def main(argv):
     logfiles.utf8_stdout()
     usage = ("usage: %s -I tools/entries.py [--root <root>] list [--series <slug> [--date YYYY-MM-DD]]"
              " [--window <years>] [--course-work] |"
-             " check [--consolidated <entry>...] | refs <entry> | links-since <entry> | rulings-hits [<entry>...] |"
+             " check [--consolidated <entry>...] | refs <entry> | links-since <entry> | rulings-hits [<entry>|profile.md ...] |"
              " new <slug> --month YYYY-MM --status stub|imported --field title=<title> --field period=<period>"
              " [--field <name>=<value>]... [--field-source <name>=<source>]... | readme | set-status <entry> <status> |"
              " state [<entry>...] | pending-add <entry> <text> |"

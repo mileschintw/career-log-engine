@@ -733,6 +733,12 @@ class RulingsHitsTest(Log):
         self.assertEqual((code, [l for l in lines if l.startswith("check:")]), (0, want[1:2]))
         code, lines = self.run_tool("rulings-hits", W_PATH, "--root", self.root)
         self.assertEqual((code, [l for l in lines if "profile.md" in l]), (0, []))
+        # a line with one value per context rules a wording out only through its `not "<old>"`
+        line = "# Profile\n\n### Conflicts\n- Settled: use \"Jun 2031\" for jobs, \"Dec 2030\" for internships%s (moved). (src)\n"
+        for old, hits in (("", 0), (", not \"Mar 2031\"", 1)):
+            self.write("profile.md", line % old)
+            code, lines = self.run_tool("rulings-hits", "profile.md", "--root", self.root)
+            self.assertEqual((code, lines[-1]), (0, "OK: 1 outputs, 1 rulings, %d hits" % hits))
 
     def test_scoped_takes_entries_and_profile_only(self):
         for arg in ("direction.md", "stories.md"):
