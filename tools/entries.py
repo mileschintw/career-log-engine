@@ -373,7 +373,7 @@ A text or wording that starts with `-` goes after `--`, with every flag before t
   - `changes: <N> <kind>, ...` (each kind with any, a move counting its lines);
   - `cut: <where>: <words> (<rule>)` for each changed line of an entry named, and each deleted one
     whose rule is not `superseded:` or `held:` (the others say its fact stays), that lost what its
-    entry, or a part of its series named, holds nowhere now (cut_parts): a number, a name, a `not` or
+    entry, or a part of its series named, holds nowhere now (cut_spans): a number, a name, a `not` or
     an `only`, a clause dropped whole (CLAUSE_WORDS), and other words once the line lost CUT_WORDS of
     them. For a changed line whose rule is `held:`, also a sentence, or a piece of one, of LEFT_WORDS
     or more that the rewrite dropped and the entry does not have word for word, even when each of its
@@ -389,7 +389,10 @@ A text or wording that starts with `-` goes after `--`, with every flag before t
   It saves the list as `.build/diff/<entry's file name>.shown.json`, the list the user saw.
 - `diff <entry> [<part>...] --review --again` (after a correction): the same checks, then in the block
   only what differs from that list: `as shown before: <N> of the list's <M> changes`, `no longer:
-  <line>` for each line the list has no more, each line it lacked, and for each new text that differs
+  <line>` for each line the list has no more, each line it lacked, `cut now: <where>: <words> (<rule>)`
+  for a line whose `cut:` line differs, with each part of it that is not back on the line, however
+  short and whatever its rule says now (for a line that was deleted, each word that is not back in the
+  entry), so `no longer: cut:` is for a line with none left; and for each new text that differs
   (a moved line's, another Log file's and a new file's too) `now at: <where>, not <where>: <text>`,
   `reworded: <where>: <old> => <new>`, `text now in: <where>: <text>` or `text no longer in: ...`.
   Always against the last plain `--review`, so a second correction shows both. `FAIL nothing shown:
@@ -4198,6 +4201,7 @@ CUT_WORDS = 6   # a line's lost words are a cut: line from this many its entry h
 CLAUSE_WORDS = 8   # and a run of this many dropped in one piece, two of them held nowhere else, is one whatever the line lost
 LEFT_WORDS = 4   # words that make a dropped piece the detail a `held:` rule says left the line
 SENTENCE_END = re.compile(r"[.!?\u3002\uff01\uff1f][)\"'*`]*$")
+PHRASE_END = re.compile(SENTENCE_END.pattern + r"|[,;:\uff0c\u3001\uff1b\uff1a][\"')\]*_]*$")   # a sentence's, or a comma's
 CJK = "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 CUT_TOKENS = re.compile(r"[%s]|[^\s%s]+" % (CJK, CJK))   # a CJK character is a word of its own
 # where a fact comes from, not the fact: a path or URL, a commit, an excerpt's key, a chat's turn, a clock time
@@ -4205,6 +4209,7 @@ SOURCE_WORD = re.compile(r"^(?![\d$\u20ac\u00a3\u00a5~]).*(?:[a-z_.-]{2,}/|/[a-z
                          r"|-\d{4}-\d\d-\d\d|^[st]\d+\.\S+$|^\d{1,2}:\d\d")
 TURN = re.compile(r"[a-z]\d+$|\d{4}-\d\d(-\d\d)?$")   # after an excerpt's key or `user`: its turns, the date it was said
 SMALL_WORDS = {"never", "not", "no", "nobody", "none", "nothing", "without", "only", "cannot"}   # a caveat turns on one
+BARE_WORDS = {"a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "by", "for", "with", "as", "is", "it", "its"}   # alone, they tell nothing
 
 
 def quoted(rule):
@@ -4275,6 +4280,11 @@ def whole_words(text):
 
 
 def cut_parts(old, new, held, entry=None):
+    """The text of each of cut_spans' spans."""
+    return [cut_text(old)[a:b] for a, b in cut_spans(old, new, held, entry)]
+
+
+def cut_spans(old, new, held, entry=None):
     """What the line old lost that held (held_words of its entry now) lacks: a gone fact is a number,
     or a name (a capital, not at a sentence's start). new is the line that rewrites it: each run of
     words the rewrite drops that holds a gone fact, or a word of SMALL_WORDS the new line has no more,
@@ -4283,13 +4293,14 @@ def cut_parts(old, new, held, entry=None):
     word once the line lost CUT_WORDS of them and half of its words of four letters.
     entry (whole_words of the entry now), for a line whose rule says a detail left it: also each
     sentence, or piece of one, the rewrite drops, of LEFT_WORDS or more with two the new line lacks,
-    unless the entry has it whole."""
+    unless the entry has it whole.
+    Returned as spans of cut_text(old), which stay good while old does (still_cut)."""
     old = cut_text(old)
     at = [m.span() for m in CUT_TOKENS.finditer(old)]
     tokens = [old[a:b] for a, b in at]
     words = [bare_word(t) for t in tokens]
-    def text(i, j):
-        return old[at[i][0]:at[j - 1][1]]
+    def chars(spans):
+        return [[at[i][0], at[j - 1][1]] for i, j in sorted(spans)]
     def fact(i):
         return re.search(r"\d", words[i]) or (i and re.match(r"[(\[`*_\"']*[A-Z]", tokens[i])
                                               and not re.search(r"([.:!?|]|^[-*+>|]|\*\*)$", tokens[i - 1]))
@@ -4306,7 +4317,7 @@ def cut_parts(old, new, held, entry=None):
                 if out and a <= out[-1][1]:   # one part for facts that stand together
                     a = out.pop()[0]
                 out.append((a, b))
-        return [text(a, b) for a, b in out]
+        return chars(out)
     now = [bare_word(t) for t in CUT_TOKENS.findall(cut_text(new))]
     runs = [(i, j, gone_words(tokens, range(i, j), held)) for tag, i, j, _, _ in
             difflib.SequenceMatcher(None, words, now, autojunk=False).get_opcodes() if tag in ("delete", "replace")]
@@ -4323,13 +4334,69 @@ def cut_parts(old, new, held, entry=None):
                 if (len(said) >= LEFT_WORDS and len(lost(gone_words(tokens, range(a, b), kept))) >= 2
                         and " %s " % " ".join(said) not in entry and not any(x <= a and b <= y for x, y in spans)):
                     spans.append((a, b))
-    return [text(a, b) for a, b in sorted(spans)]
+    return chars(spans)
 
 
-def review_lines(root, paths, usual):
+def words_cut(old, spans, held):
+    """The indexes in old's tokens of the words in spans that held lacks."""
+    old = cut_text(old)
+    at = [m.span() for m in CUT_TOKENS.finditer(old)]
+    return gone_words([old[a:b] for a, b in at], [i for i, (x, y) in enumerate(at) if any(a <= x and y <= b for a, b in spans)], held)
+
+
+def still_cut(old, new, found, shown, held):
+    """A line's spans on the second list: found (cut_spans now) and each part of its first list the
+    line still lacks, however short, less each phrase that came back. shown, from the first list: its
+    {"spans", "gone": their words_cut then, "line": whole_words of the line as rewritten then, None
+    when it was deleted}. held: held_words of its entry now.
+    A line deleted then was listed for its gone words: one is back once the entry holds it. A line
+    changed then was listed for phrases whose words may stand all over the entry: one is back only on
+    the line itself, word for word, since the same name or `not` on another line is not this line's (a
+    phrase that went there is a `text now in:` line). A `not` alone says nothing of which one it is."""
+    old = cut_text(old)
+    at = [m.span() for m in CUT_TOKENS.finditer(old)]
+    tokens = [old[a:b] for a, b in at]
+    words, sources = [bare_word(t) for t in tokens], source_words(tokens)
+    def whole(spans):   # char spans as token spans
+        inside = [[i for i, (x, y) in enumerate(at) if a <= x and y <= b] for a, b in spans]
+        return [(i[0], i[-1] + 1) for i in inside if i]
+    def said(a, b):   # its sources are not what a phrase says
+        return [words[k] for k in range(a, b) if words[k] and k not in sources]
+    def tells(a, b):
+        return any(w not in BARE_WORDS for w in said(a, b))
+    runs = [(0, len(words))] if new is None else [
+        (i, j) for tag, i, j, _, _ in difflib.SequenceMatcher(None, words, [
+            bare_word(t) for t in CUT_TOKENS.findall(cut_text(new))], autojunk=False).get_opcodes() if tag in ("delete", "replace")]
+    if shown["line"] is None:
+        out = whole(found) + [(max(i, a, k - 2), min(j, b, k + 3)) for k in gone_words(tokens, shown["gone"], held) if tells(k, k + 1)
+                              for i, j in runs if i <= k < j for a, b in whole(shown["spans"]) if a <= k < b]
+    else:
+        def times(phrase, text):
+            return len(re.findall("(?= %s )" % re.escape(phrase), text))
+        def back(a, b):
+            phrase = " ".join(said(a, b))
+            return new is not None and phrase and phrase not in SMALL_WORDS and times(phrase, whole_words(new)) > times(phrase, shown["line"])
+        parts = [(max(a, i), min(b, j)) for a, b in whole(shown["spans"]) for i, j in runs if max(a, i) < min(b, j)]
+        out = []
+        for a, b in whole(found) + [x for x in parts if tells(*x)]:
+            ends = [k + 1 for k in range(a, b) if k + 1 == b or PHRASE_END.search(tokens[k])]
+            phrases = list(zip([a] + ends, ends))
+            left = [x for x in phrases if not back(*x)]
+            out += [(a, b)] if left == phrases else [x for x in left if tells(*x)]
+    spans = []
+    for i, j in sorted(out):   # those that overlap are one
+        if spans and i < spans[-1][1]:
+            spans[-1][1] = max(j, spans[-1][1])
+        else:
+            spans.append([i, j])
+    return [[at[i][0], at[j - 1][1]] for i, j in spans]
+
+
+def review_lines(root, paths, usual, shown=None):
     """The review block's lines on the usual files' changes, one per change, before join_lines:
-    [(kind, where, text)], the cut: lines first, each with its change's rule in parentheses."""
-    out, cuts, held, whole = [], [], {}, {}
+    [(kind, where, text)], the cut: lines first, each with its change's rule in parentheses; and
+    what a second list needs of this one, {where: still_cut's shown}. shown: that of the list the user saw."""
+    out, cuts, saved, held, whole = [], [], {}, {}, {}
     series = {p: one_value(front_matter("\n".join(file_lines(root, p, None))).get("series")) for p in paths}
     def held_by(path):   # the words of the entry the line was in, and of the parts of its series in this diff
         if path not in held:
@@ -4345,15 +4412,19 @@ def review_lines(root, paths, usual):
             out.append(("merged", s["where"], s["rule"]))
         path = re.match(r"(.*?)(:\d|$)", s["where"]).group(1)
         # a deleted superseded: or held: line is on the list as gone, with what replaced or holds it; the other
-        # rules say it stays. A changed held: line's rule says a detail left it, so that detail is on the list too
-        if path in series and s["old"] and not s["old"][0].startswith("<!--") and (s["kind"] == "changed" or
-                                            s["kind"] == "deleted" and not rule.startswith(("superseded", "held"))):
-            words = held_by(path)
-            parts = cut_parts(s["old"][0], s["new"][0] if s["kind"] == "changed" else None, words,
-                              whole[path] if s["kind"] == "changed" and rule.startswith("held") else None)
-            if parts:
-                cuts.append(("cut", s["where"], "%s (%s)" % (" … ".join(parts), s["rule"])))
-    return cuts + out
+        # rules say it stays. A changed held: line's rule says a detail left it, so that detail is on the list too.
+        # A line that had a cut: line keeps one while still_cut finds a part, whatever its rule says now
+        was = (shown or {}).get(s["where"])
+        if path in series and s["old"] and not s["old"][0].startswith("<!--") and s["kind"] in ("changed", "deleted"):
+            old, new, words = s["old"][0], s["new"][0] if s["kind"] == "changed" else None, held_by(path)
+            found = [] if new is None and rule.startswith(("superseded", "held")) else cut_spans(
+                old, new, words, whole[path] if new is not None and rule.startswith("held") else None)
+            if was:
+                found = still_cut(old, new, found, was, words)
+            if found:
+                saved[s["where"]] = {"spans": found, "gone": words_cut(old, found, words), "line": None if new is None else whole_words(new)}
+                cuts.append(("cut", s["where"], "%s (%s)" % (" … ".join(cut_text(old)[a:b] for a, b in found), s["rule"])))
+    return cuts + out, saved
 
 
 def join_lines(lines):
@@ -4362,7 +4433,7 @@ def join_lines(lines):
     the first one's place."""
     out, at = [], {}
     for kind, where, text in lines:
-        m = re.match(r"(.*?):(\d+)( \(.*\))?$", where) if kind != "cut" else None
+        m = re.match(r"(.*?):(\d+)( \(.*\))?$", where) if not kind.startswith("cut") else None
         if not m:
             out.append("%s: %s: %s" % (kind, where, text))
             continue
@@ -4412,10 +4483,12 @@ def review_texts(root, sections):
 def since_shown(shown, lines, texts):
     """The block's lines for what differs from the list the user saw (shown: what a --review without
     --again saved): lines the list has no more, lines it lacked, and each new text (review_texts)
-    that was reworded, went to another place, was added or was taken out since."""
+    that was reworded, went to another place, was added or was taken out since. A line's cut: line
+    that differs is one `cut now:` line, since `no longer: cut:` says that none of it is left (still_cut)."""
     before = [tuple(l) for l in shown["lines"]]
-    out = ["no longer: " + l for l in join_lines([l for l in before if l not in lines])]
-    out += join_lines([l for l in lines if l not in before])
+    cut = {l[1] for l in before if l[0] == "cut"} & {l[1] for l in lines if l[0] == "cut"}
+    out = ["no longer: " + l for l in join_lines([l for l in before if l not in lines and not (l[0] == "cut" and l[1] in cut)])]
+    out += join_lines([("cut now",) + l[1:] if l[0] == "cut" and l[1] in cut else l for l in lines if l not in before])
     gone, came = [tuple(t) for t in shown["texts"]], []
     for t in texts:   # the same text in the same section, whatever its line, was shown
         same = next((g for g in gone if g[1:] == t[1:]), None)
@@ -4466,8 +4539,8 @@ def cmd_diff_review(root, paths, again=False):
         if os.path.isfile(shown_file):
             with open(shown_file, encoding="utf-8") as fh:
                 shown = json.load(fh)
-        if not shown or shown["entries"] != paths or shown["base"] != base:
-            fails.append("FAIL nothing shown: no list of these entries was printed since they were last committed")
+        if not shown or shown["entries"] != paths or shown["base"] != base or "cuts" not in shown:   # an older Engine's list
+            fails.append("FAIL nothing shown: no list of these entries to compare with was printed since they were last committed")
     run = "diff --review --again" if again else "diff --review"
     if fails:
         print("\n".join(fails))
@@ -4482,14 +4555,15 @@ def cmd_diff_review(root, paths, again=False):
         else:
             print("next: run diff, write any rule it leaves missing, then run %s again" % run)
         return 2
-    block, lines = ["changes: " + review_counts(sections)], review_lines(root, paths, usual)
+    block = ["changes: " + review_counts(sections)]
+    lines, cuts = review_lines(root, paths, usual, shown["cuts"] if again else None)
     texts = review_texts(root, sections)
     if again:
         block += since_shown(shown, lines, texts)
     else:
         block += join_lines(lines)
         with open(shown_file, "w", encoding="utf-8", newline="") as fh:
-            json.dump({"entries": paths, "base": base, "lines": lines, "texts": texts}, fh, ensure_ascii=False)
+            json.dump({"entries": paths, "base": base, "lines": lines, "cuts": cuts, "texts": texts}, fh, ensure_ascii=False)
     for g in dict.fromkeys(s["group"] for s in sections if (s["group"] or "").startswith(HEADINGS)):
         name = ": ".join(g.split(": ")[:2])   # the heading less its `: <why>`
         block.append("%s: %s" % (name, review_counts([s for s in sections if s["group"] == g])))
