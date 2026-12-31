@@ -162,6 +162,9 @@ VISAS = {"h-1b": ("H-1B", "lca"), "h1b": ("H-1B", "lca"),
          "perm": ("green card (PERM)", "perm"), "opt": ("OPT", None), "stem opt": ("OPT", None),
          "cpt": ("CPT", None)}
 DIRECTION_FILE = "direction.md"
+# The section of the user's own rules for how entries are written and how the agent works. No Direction
+# item: setup never asks for it. tools/check.py prints its lines in every mode
+OWN_RULES = "Rules for the agent"
 ITEM = re.compile(r"^(?:\d+[.)]|[-*])[ \t]+(.*)$")   # a top-level list line
 NUMBER = re.compile(r"^\d+[.)][ \t]")
 LABEL = re.compile(r"^(?:\*\*([^*\n]+?)\*\*|([^*:\n]+):)")   # a line's `**Label:**`, or a plain `Label:`
@@ -530,6 +533,27 @@ def shown(lines, found):
     """The item's lines as show prints them: each list line's text after its list mark, then its
     indented lines as they stand."""
     return [x for (first, end), t in found for x in [t] + [l.rstrip() for l in lines[first + 1:end]]]
+
+
+def own_rules(root):
+    """Every line of direction.md's OWN_RULES section that is no blank line, comment or heading, a
+    top-level line without its list mark; [] when direction.md or the section is missing (a Log gets
+    the section with its first rule). People edit it by hand, and a rule left out would be broken
+    without a word: so a plain paragraph, a wrapped line (`#12 too`) and a second section of the name all count."""
+    try:
+        text = direction_text(root)
+    except ConfigError:
+        return []
+    lines = logfiles.blank_comments(text).splitlines()
+    outside = {i for i, _ in logfiles.outside_code(lines)}   # a `# ` line in a code block is no heading
+    out, inside = [], False
+    for i, line in enumerate(lines):
+        heading = re.match(r"(#{1,6})[ \t]", line) if i in outside else None
+        if heading and len(heading.group(1)) <= 2:
+            inside = line.lstrip("#").strip().lower() == OWN_RULES.lower()
+        elif inside and line.strip() and not heading:
+            out.append(re.sub(r"^(?:\d+[.)]|[-*+])[ \t]+", "", line.rstrip()))
+    return out
 
 
 def direction_lines(root):

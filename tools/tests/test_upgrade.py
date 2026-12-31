@@ -140,6 +140,30 @@ class Upgrade(unittest.TestCase):
         self.assertIn("dropped: skills/career-log/modes/old.md", out)   # 0.3.0 deletes it
         self.assertNotIn("entries/2026-01-x.md", "\n".join(out))
 
+    def test_plan_prints_the_rule_changes_after_the_logs_version(self):
+        # the target's list, whatever the releases on the way held; the Log's own version and older stay out
+        write(self.tpl, {upgrade.RULES: "# Rule changes\n\n- no release: skipped\n\n## 0.3.1\n\n- **B:** second\n- **C:** third\n"
+                                        "\n## 0.3.0\n\nA sentence.\n- **A:** first\n\n## 0.2.0\n\n- **Old:** the Log has it\n",
+                         "tools/TEMPLATE_VERSION": "0.3.2\nsource 3333333\n"})
+        git(self.tpl, "add", "-A")
+        git(self.tpl, "commit", "-q", "-m", "0.3.2")
+        git(self.tpl, "tag", "v0.3.2")
+        rc, out = self.plan(self.log())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual([l for l in out if l.startswith("rule: ")],
+                         ["rule: 0.3.0: **A:** first", "rule: 0.3.1: **B:** second", "rule: 0.3.1: **C:** third"])
+        self.assertEqual(out[-3:], [l for l in out if l.startswith("rule: ")])
+        # a target with no list prints no line
+        rc, out = self.plan(self.log(name="log2"), "--to", "0.3.1")
+        self.assertEqual((rc, [l for l in out if l.startswith("rule: ")]), (0, []))
+
+    def test_rule_changes_from_a_dev_build(self):
+        # a Dev build of 0.4.2 may lack a part of 0.4.2's changes, so its Log is asked about them all
+        text = "## 0.4.2\n- x\n## 0.4.1\n- y\n"
+        self.assertEqual(upgrade.rule_changes(text, "0.4.2-dev.3"), [("0.4.2", "x")])
+        self.assertEqual(upgrade.rule_changes(text, "0.4.2"), [])
+        self.assertEqual(upgrade.rule_changes(text.replace("\n", "\r\n"), "0.4.1"), [("0.4.2", "x")])
+
     def test_plan_mode_change_is_no_edit(self):
         log = self.log()
         git(log, "update-index", "--chmod=+x", "tools/export-template.sh")
@@ -959,6 +983,18 @@ class Source(unittest.TestCase):
         self.assertIn("skills", paths)
         self.assertIn("docs/upgrades", paths)
         self.assertIn(".github", paths)
+
+    def test_rule_change_list_reads_as_the_plan_reads_it(self):
+        with open(os.path.join(REPO, *upgrade.RULES.split("/")), encoding="utf-8") as f:
+            text = f.read()
+        releases = [l[2:].strip() for l in text.splitlines() if upgrade.SECTION.match(l)]
+        self.assertTrue(releases)
+        self.assertEqual([r for r in releases if not upgrade.SEMVER.match(r)], [], "a section names one release")
+        self.assertEqual(releases, sorted(set(releases), key=upgrade.key, reverse=True), "newest first, each once")
+        body = text[text.index("\n## "):].splitlines()
+        self.assertEqual([l for l in body if l.strip() and not l.startswith(("## ", "- **"))], [],
+                         "a change is one `- **<what>:** ...` line of the file: the plan prints no second line")
+        self.assertEqual({r for r, _ in upgrade.rule_changes(text, "0.0.0")}, set(releases), "a section with no change")
 
     @unittest.skipUnless(SOURCE, NOT_SOURCE)
     def test_skeleton_is_empty(self):

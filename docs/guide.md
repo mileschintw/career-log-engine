@@ -19,7 +19,7 @@ career-log keeps a career log (a "brag document") in git and lets the user's AI 
 - **Hand over what you have.** Old resumes and CVs, bios, reports, LinkedIn exports, AI chat histories (ChatGPT, Claude.ai, Gemini, Perplexity) and logged-in websites are merged into one entry per experience.
 - **No commands to learn.** The user says what they want in their own words, in any language; SKILL.md picks the mode.
 - **Log from any project.** "log this to my career log" adds a dated line to an entry and commits it, without leaving the work at hand.
-- **Rules you can override.** The writing rules in [writing.md](../skills/career-log/writing.md) are defaults; the user's own preferences in `direction.md` win, and the skill records the preferences they state as they go.
+- **Rules you can override.** The writing rules in [writing.md](../skills/career-log/writing.md) are defaults; the user's own preferences in `direction.md` win, and the skill records the preferences they state as they go. Their rules for how entries are written and how the agent works stand there too, under `## Rules for the agent`, and win over the skill's in every mode. An upgrade leaves them as they are, and asks about each one a new release's rule differs from.
 
 Example data in `skills/career-log/examples/` only shows the format: it is never the user's experience.
 

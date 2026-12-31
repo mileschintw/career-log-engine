@@ -33,7 +33,8 @@ in this checkout (PLAYWRIGHT_FILES), asking the user when it does not.
 
 Mode state (check_mode_state), lines the mode files read in place of their own checks: in every
 mode, `direction <item>: set|empty|unreadable (<why>)` per Direction item (tools/config.py show
-says what it holds); in setup, `front page: template|trimmed|edited|missing` (config.py's
+says what it holds) and `own rule: <line>` per line of its `## Rules for the agent`, the user's own
+rules, which win over the Engine's; in setup, `front page: template|trimmed|edited|missing` (config.py's
 front_page_state), `eol: ok|wrong (...)` (SETUP.md step 2's check) and one `skill link <agent>:
 ok|missing|broken|elsewhere` line per row of SETUP.md step 4; in import, `gitignore inbox: ok|missing`, with
 a `next: now` step that adds and commits the lines; in scan, `scan window:`, window and
@@ -1218,14 +1219,14 @@ def profile_step(config):
 
 
 def check_mode_state(ctx):
-    """The state lines one mode reads: Direction items in every mode; setup's front page, line ends and
+    """The state lines one mode reads: Direction items and the user's own rules in every mode; setup's front page, line ends and
     skill links; import's inbox lines in .gitignore; scan's windows; interview's profile step."""
     config_tool = tools_module("config")
     try:
         config = config_tool.load(ctx.root)
     except config_tool.ConfigError:
         config = None   # check_config has stopped the run, but in setup
-    lines, nexts = direction_state(ctx), []
+    lines, nexts = direction_state(ctx) + ["own rule: %s" % r for r in config_tool.own_rules(ctx.root)], []
     if ctx.mode == "setup":
         try:
             lines.append("front page: %s" % config_tool.front_page_state(ctx.root))
