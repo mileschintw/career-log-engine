@@ -36,7 +36,8 @@ class Log(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root, True)
         os.makedirs(os.path.join(self.root, "entries"))
-        self.write("entries/_template.md", entry(title="", period="YYYY-MM – YYYY-MM"))
+        self.write("entries/_template.md", entry(title="", period="YYYY-MM – YYYY-MM").replace(
+            "<!-- a comment -->", "<!-- the template's own comment -->"))
 
     def write(self, path, text, mode="w"):
         full = os.path.join(self.root, path)
@@ -471,6 +472,39 @@ class ShapeTest(Log):
                       " https://github.com/o/r, missing from links", lines)
         self.assertEqual(self.run_tool("check", "--root", self.root, "--consolidated")[0], 2)
         self.assertEqual(self.run_tool("list", "--root", self.root, "--consolidated", W_PATH)[0], 2)
+
+
+class TemplateCommentsTest(Log):
+    """`check --consolidated`: the comments `new` copies from the template, left in a section that is filled."""
+    TEMPLATE = ("# <title>\n<!-- What goes in: what a resume line uses. -->\n\n## One line\n<!-- If you could say one"
+                " sentence, what? -->\n\n## Lessons\n<!-- What you learned; what you would do. -->\n\n## Results and"
+                " evidence\n| Metric | Source |\n|---|---|\n<!-- Non-numeric results too: adoption, praise. -->\n\n"
+                "## Conflicts\n<!-- Open: a line starting `Open:`, each side quoted.\nSettled: one line. -->\n\n"
+                "## Pending\n<!-- Facts not yet placed in the sections. -->\n")
+
+    def left(self, body):
+        self.write("entries/_template.md", self.TEMPLATE)
+        self.write(W_PATH, entry().split("## One line")[0].replace("# Widget Sorter\n", "# Widget Sorter\n" + body))
+        lines = self.run_tool("check", "--root", self.root, "--today", TODAY, "--consolidated", W_PATH)[1]
+        plain = self.check()[1]
+        self.assertFalse([l for l in plain if "template comments" in l], plain)   # an old entry stays valid
+        return [l for l in lines if l.startswith("template comments")]
+
+    def test_filled_sections_are_named_once_in_one_line(self):
+        body = self.TEMPLATE.split("# <title>\n")[1]
+        body = body.replace("what? -->\n", "what? -->\nSorted widgets.\n").replace(
+            "|---|---|\n", "|---|---|\n| speed | PR 1 |\n").replace("one line. -->\n", "one line. -->\nnone\n")
+        self.assertEqual(self.left(body), ["template comments left: %s: under the title, One line, Results and"
+                                           " evidence, Conflicts" % W_PATH])
+
+    def test_empty_sections_and_a_comment_of_the_users_pass(self):
+        body = ("\n## One line\n<!-- ask Sam about this -->\nSorted widgets.\n\n## Lessons\n<!-- What you learned; what"
+                " you would do. -->\nGAP:\n\n## Pending\n<!-- Facts not yet placed in the sections. -->\n")
+        self.assertEqual(self.left(body), [])
+
+    def test_a_comment_an_older_template_ended_otherwise_counts(self):
+        body = "\n## Lessons\n<!-- What you learned; what you\nwould change, in full. -->\nProfile first.\n"
+        self.assertEqual(self.left(body), ["template comments left: %s: Lessons" % W_PATH])
 
 
 class ShapeEdgeTest(Log):
@@ -3082,6 +3116,19 @@ class ConsolidateHelpersTest(WriteLog):
     def split(self, *more):
         return self.tool("split", BIG, "--phase", "Prototype", "--cut", "2029-03:scale:Scale-up", "--today",
                          "2031-04-20", *more)
+
+    def test_diff_leaves_the_templates_comments_out_of_the_list(self):
+        for path in (BIG, SOLO):
+            self.write(path, re.sub(r"<!--.*?-->\n", "", self.read(path), flags=re.S))
+        self.write(BIG, self.read(BIG).replace("## Context\nGAP:\n", "## Context\nWidgets jammed.\n"))
+        code, lines = self.tool("diff", BIG, SOLO)
+        self.assertEqual(code, 0, lines)
+        rules = [l for l in lines if l.startswith("rule: template comments: ")]
+        self.assertEqual([r.split(": ")[2] for r in rules], [BIG, SOLO])
+        review = self.read(".build/diff/2028-01-big.review.md")
+        self.assertNotIn("<!--", review)
+        self.assertIn("Widgets jammed.", review)
+        self.assertIn("-<!-- ", self.read(".build/diff/2028-01-big.diff"))   # the full diff has them
 
     def test_split_writes_the_parts_and_their_rows(self):
         code, lines = self.split("--cut", "2030-01-15:launch:Launch")
