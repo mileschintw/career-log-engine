@@ -92,7 +92,7 @@ Only when the plan printed `rule:` or `edited:` lines. The user's rules come fir
    - what the Log changed in Engine files: each `added:` and `overwritten:` file at `<start>`, and, when there are `edited:` paths, `git -C <root> diff refs/career-log-upgrade/v<from> <start> -- <path>...` with them;
    - instruction files the Log holds beside the Engine (`CLAUDE.local.md`, `GEMINI.md`, `.claude/`, `.cursor/`);
    - your own memory and the instructions loaded in this session, for what they say about this Log, its entries or its outputs.
-2. Hold each `rule:` line against that list. Two rules differ when some entry, output or run would come out differently under each, whatever files they stand in: git merges two such rules without a conflict. A rule whose source in `direction.md` says `kept over <v>` was answered for release `<v>`: leave out its pairs with `rule:` lines of `<v>` or before.
+2. Hold each `rule:` line against that list. Two rules differ when some entry, output or run would come out differently under each, whatever files they stand in: git merges two such rules without a conflict. A rule whose source in `direction.md` says `kept over <v>` was answered for release `<v>`: leave out its pairs with `rule:` lines of `<v>` or before, a copy of the rule in another place included.
 
 **Ask once**, in one numbered message, when a pair differs or there are `edited:` files:
 - Each pair that differs: the user's rule and where it stands, the release's rule, and what would change, shown on one of their own entries or outputs. The answers: keep theirs, take the release's, or a mix you word for them. Preselected: keep theirs. Say that a rule they keep goes into `direction.md`, which no upgrade replaces, and leaves the other files of the Log that hold it.
@@ -101,9 +101,9 @@ Only when the plan printed `rule:` or `edited:` lines. The user's rules come fir
 With no pair that differs, ask nothing about rules.
 
 **Write each answer about a rule:**
-- **Theirs, or a mix:** one `- ` line in `direction.md`, with its source: `(user, YYYY-MM-DD; kept over <v>)`, the date the rule's own source gives, else today's, and `<v>` the release of the `rule:` line. A rule for the text of applications goes under `## Writing preferences for applications`, any other under `## Rules for the agent`, a heading you add at the end of the file when it is missing. It is the rule's one home: take its older wording out of every other place in the Log that held it (another section of `direction.md`, a file of their own), and leave the release's text in an Engine file.
+- **Theirs, or a mix:** one `- ` line in `direction.md`, with its source: `(user, YYYY-MM-DD; kept over <v>)`, the date the rule's own source gives, else today's, and `<v>` the release of the `rule:` line. A rule for the text of applications stays in the section of `direction.md` that holds it, or goes under `## Writing preferences for applications` when none does; any other goes under `## Rules for the agent`, a heading you add at the end of the file when it is missing. That line is the rule's one home: take its older wording out of every other place in the Log that held it, and leave the release's text in an Engine file.
 - **The release's:** take the user's rule out of every place in the Log that held it, and leave the release's text in an Engine file.
-- A rule outside the Log (your memory, a global instructions file) that the answer makes wrong: name it and where it stands, and change it on the user's yes.
+- **A place git does not track** (a file `git -C <root> ls-files -- <path>` prints nothing for, your memory, a global instructions file): an undo in step 5 cannot bring it back, so leave it as it is for now, and list it in step 5's summary as a change that waits for the user's yes there.
 
 **Merge the Engine edits**, when there are `edited:` lines: `<py> -I <tool> reapply <root> <path>...` with the paths to merge (`--all` for every edited file); when the user keeps the release's version of every file, skip `reapply`. For each line it prints:
 - **`merged: <path>`:** show the user `git -C <root> diff -- <path>`, one hunk at a time: what they had changed, and where it now sits in the new text. A hunk they no longer want goes back to the release's text.
@@ -117,7 +117,7 @@ Done when every `rule:` line has been compared with every place item 1 names, ev
 ## 5. The user's yes
 
 Show the user `git -C <root> log --oneline <start>..HEAD`, `git -C <root> diff --stat <start>..HEAD` and a short summary of what each step changed in the Log: per `step:`, its Engine files, the front-page text step 3 item 1 names and what its guide changed; then step 4's result: how many of the user's rules you compared, each one kept, mixed or given up, or that none differed, and the Engine edits merged or kept. The list of rule changes starts at 0.4.2, so for a Log from before 0.4.1 add that what the releases up to 0.4.1 changed was not compared, and that the Template's Releases page names it. That is the whole summary: the plan message already told the user the rest. Ask them to read the full diff in their editor. Then:
-- **Yes:** `git -C <root> push`.
+- **Yes:** `git -C <root> push`, then make the changes step 4 left for this yes.
 - **A change:** make it, commit it as `upgrade: <what changed>`, and show the log and stat again.
 - **Undo the whole upgrade:** on their explicit yes to dropping every commit since `start:`, `git -C <root> reset --hard <start>`; nothing else is lost, since the tree was clean at `start:`.
 

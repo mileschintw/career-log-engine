@@ -539,16 +539,19 @@ def own_rules(root):
     """Every line of direction.md's OWN_RULES section that is no blank line, comment or heading, a
     top-level line without its list mark; [] when direction.md or the section is missing (a Log gets
     the section with its first rule). People edit it by hand, and a rule left out would be broken
-    without a word: so a plain paragraph, a wrapped line and a second section of the name all count."""
+    without a word: so a plain paragraph, a wrapped line (`#12 too`) and a second section of the name all count."""
     try:
         text = direction_text(root)
     except ConfigError:
         return []
+    lines = logfiles.blank_comments(text).splitlines()
+    outside = {i for i, _ in logfiles.outside_code(lines)}   # a `# ` line in a code block is no heading
     out, inside = [], False
-    for line in logfiles.blank_comments(text).splitlines():
-        if re.match(r"##?[ \t]", line):
+    for i, line in enumerate(lines):
+        heading = re.match(r"(#{1,6})[ \t]", line) if i in outside else None
+        if heading and len(heading.group(1)) <= 2:
             inside = line.lstrip("#").strip().lower() == OWN_RULES.lower()
-        elif inside and line.strip() and not line.startswith("#"):
+        elif inside and line.strip() and not heading:
             out.append(re.sub(r"^(?:\d+[.)]|[-*+])[ \t]+", "", line.rstrip()))
     return out
 

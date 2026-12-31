@@ -1823,10 +1823,11 @@ class ModeStateTest(unittest.TestCase):
         rules = lambda mode: [l for l in self.state(mode)[0] if l.startswith("own rule: ")]
         self.assertEqual(rules("log"), [])   # its comment, with an example rule, is no rule
         self.write("direction.md", text.rstrip("\n") + "\n- Every pull request keeps its own item. (user, 2031-06-01)\n"
-                                                        "  The small ones too.\n* GAP lines go first,\nbut never in a table.\n\nA plain line.\n"
+                                                        "  The small ones too.\n* GAP lines go first,\nbut never in a table.\n#12 is one.\n\nA plain line.\n```\n# code\n```\n"
                                                         "\n### More\n\n## Rules for the Agent\n\n+ A second section.\n\n## Else\n\n- no rule\n")
         want = ["own rule: " + l for l in ("Every pull request keeps its own item. (user, 2031-06-01)", "  The small ones too.",
-                                           "GAP lines go first,", "but never in a table.", "A plain line.", "A second section.")]
+                                           "GAP lines go first,", "but never in a table.", "#12 is one.", "A plain line.",
+                                           "```", "# code", "```", "A second section.")]
         for mode in ("log", "consolidate", "write", "setup"):
             self.assertEqual(rules(mode), want, mode)
         self.write("direction.md", text.split(heading)[0])   # an older Log has no such section
