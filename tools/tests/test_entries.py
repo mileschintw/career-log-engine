@@ -3614,6 +3614,43 @@ class ConsolidateHelpersTest(WriteLog):
         self.assertEqual(code, 0, lines)
         self.assertNotIn("model 5561 (held", " ".join(l for l in block if l.startswith("cut: ")))
 
+    def test_review_lists_a_held_detail_whose_words_stand_elsewhere(self):
+        """A `held:` rule says a detail left the line, so what the line lost is on the list, also when
+        another section holds each of its words; with any other rule the entry still holds them."""
+        elsewhere = "\n- The wide door has a gate, and one guard also covers the belt over there."
+        old = "- The sorter stops for each jam: the guard over a wide belt also covers the gate. (notes/belts.md:12)" + elsewhere
+        new = "- The sorter stops for each jam. (notes/belts.md:12)" + elsewhere
+        rules = {"changed: ": 'held: notes/belts.md:12: "belt guard covers gate"', "": "other: padding"}
+        code, lines, block = self.reviewed(old, new, rules)
+        cut = [l for l in block if l.startswith("cut: ")]
+        self.assertEqual((code, len(cut)), (0, 1), lines)
+        self.assertRegex(cut[0], r"^cut: %s:\d+ \(## One line\): the guard over a wide belt also covers the gate\."
+                                 r" \(held: notes/belts\.md:12: " % BIG)
+        self.fill_rules({"changed: ": "other: reworded", "": "other: padding"})
+        code, lines, block = self.review()
+        self.assertEqual((code, [l for l in block if l.startswith("cut: ")]), (0, []), lines)
+
+    def test_a_held_change_lists_only_a_detail_that_left(self):
+        def cut(old, new, more=""):
+            now = new + "\n" + more
+            return entries.cut_parts(old, new, entries.held_words(now), entries.whole_words(now))
+        words = "Every filter that drops trays was empty."
+        two = "- Holds 40 belts. The filter drops empty trays."
+        self.assertEqual(cut(two, "- Holds 40 belts.", words), ["The filter drops empty trays."])
+        # it went to a line of its own, alone or beside a detail that left
+        moved = "- The filter drops empty trays. " + words
+        self.assertEqual(cut(two, "- Holds 40 belts.", moved), [])
+        self.assertEqual(cut(two + " Every tray that was empty drops.", "- Holds 40 belts.", moved), ["Every tray that was empty drops."])
+        # a line that lost its source, or a few words of its wording
+        cited = "(user, 2031-04-20) The user said a commit was in belts.md:12, which introduced it."
+        for old, new in (("- Holds 40 belts. (user, 2031-04-20)", "- Holds 40 belts. (chat-2031-04-21-belts U3)"),
+                         ("- Commit `0123abc` holds 40 belts (belts.md:12).", "- It holds 40 belts."),
+                         ("- It introduced a belt which holds 40.", "- It added a belt that holds 40.")):
+            self.assertEqual(cut(old, new, cited), [], old)
+        # Chinese: "the test's report is done; it took three days", reworded with its last clause gone
+        done, days = "\u6e2c\u8a66\u7684\u5831\u544a\u5b8c\u6210\u4e86", "\u82b1\u4e86\u4e09\u5929"
+        self.assertEqual(cut("- %s %s" % (done, days), "- " + done.replace("\u7684", ""), "\u7684 " + days[::-1]), [days])
+
     def test_cut_parts(self):
         def cut(old, new, held):
             return entries.cut_parts(old, new, entries.held_words(held))
