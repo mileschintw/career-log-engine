@@ -19,7 +19,9 @@ instead. It prints `from:`, `to:`, `start:` (the commit to go back to), one `ste
 per Engine replacement in order (a release in between whose upgrade guide the target has, then the
 target), and the Engine files this Log changed since its version: `edited:` (changed), `added:` (the Log's own file, kept), `removed:` (deleted),
 `overwritten:` (the Log's own file at a path a step's release has: replaced), and `dropped:` (an
-Engine file the target no longer has, which a step deletes). A Log before 0.2.0, the support floor
+Engine file the target no longer has, which a step deletes). Last, one `rule: <version>: <text>`
+line per line the target's docs/upgrades/rule-changes.md has under a release after the Log's version,
+the oldest release first: what changed in how the agent writes and works. A Log before 0.2.0, the support floor
 (a stamp below it, a commit, or no stamp), gets `stop:` naming v0.3.2, the last release whose tool
 upgrades such a Log. A target older than the Log is refused when it is a Dev build; a stamp of
 `next` is refused, and `next` is no target.
@@ -72,6 +74,7 @@ SEMVER = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)\Z")   # a release
 # A release or a Dev build, `<next version>-dev.<n>` from 1
 VERSION = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-dev\.([1-9][0-9]*))?\Z")
 GUIDE = "docs/upgrades/upgrade-%s.%s"
+RULES = "docs/upgrades/rule-changes.md"   # one `## <release>` section each, a `- ` line per change
 NEXT_GUIDE = "next"   # a Dev build's guide: upgrade-next.*, the next release's guide as it stood
 # The front pages, with the heading of their entries section (tools/config.py reads above it)
 PAGES = {"README.md": "Entries", "README.zh-TW.md": "條目"}
@@ -292,6 +295,18 @@ def copy_guide(root, target, version):
     return out
 
 
+def rule_changes(text, version):
+    """[(release, line)] of the RULES file's text for each release after version, the oldest first."""
+    out, release = [], None
+    for line in text.splitlines():
+        if SECTION.match(line):
+            name = line[2:].strip()
+            release = name if SEMVER.match(name) else None
+        elif release and line.startswith("- ") and key(release) > key(version):
+            out.append((release, line[2:].strip()))
+    return sorted(out, key=lambda r: key(r[0]))   # stable: a release's lines keep the file's order
+
+
 def fetch_tags(root, url, dev_url):
     """Fetch the version tags into REFS, emptied first (a Dev build left by an earlier plan is no
     release): url's, then, when dev_url is given, the Dev builds' tags at dev_url (its releases' tags
@@ -376,6 +391,8 @@ def plan(root, to=None, url=None):
     lines += ["step: " + v for v in steps]
     for kind in ("edited", "added", "removed", "overwritten", "dropped"):
         lines += ["%s: %s" % (kind, p) for p in changed[kind]]
+    rules = (show(root, ref(target), RULES) or b"").decode("utf-8", "replace")
+    lines += ["rule: %s: %s" % r for r in rule_changes(rules, version)]
     return 0, lines
 
 

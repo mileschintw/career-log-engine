@@ -1815,6 +1815,23 @@ class ModeStateTest(unittest.TestCase):
         line = [l for l in self.state("fit")[0] if l.startswith("direction target roles: ")]
         self.assertTrue(line[0].startswith("direction target roles: unreadable ("), line)
 
+    def test_own_rules_in_every_mode(self):
+        with open(os.path.join(self.root, "direction.md"), encoding="utf-8") as f:
+            text = f.read()
+        heading = "## %s\n" % check.tools_module("config").OWN_RULES
+        self.assertIn(heading, text)   # the Template's skeleton has the section the check reads
+        rules = lambda mode: [l for l in self.state(mode)[0] if l.startswith("own rule: ")]
+        self.assertEqual(rules("log"), [])   # its comment, with an example rule, is no rule
+        self.write("direction.md", text.rstrip("\n") + "\n- Every pull request keeps its own item. (user, 2031-06-01)\n"
+                                                        "  The small ones too.\n- GAP: ask about dates\n")
+        want = ["own rule: Every pull request keeps its own item. (user, 2031-06-01)", "own rule:   The small ones too."]
+        for mode in ("log", "consolidate", "write", "setup"):
+            self.assertEqual(rules(mode), want, mode)
+        self.write("direction.md", text.split(heading)[0])   # an older Log has no such section
+        self.assertEqual(rules("log"), [])
+        os.remove(os.path.join(self.root, "direction.md"))
+        self.assertEqual(rules("log"), [])
+
     def test_setup_front_page(self):
         shutil.copy(os.path.join(HERE, "..", "template", "README.md"), os.path.join(self.root, "README.md"))
         self.assertIn("front page: template", self.state("setup")[0])

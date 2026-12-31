@@ -162,6 +162,9 @@ VISAS = {"h-1b": ("H-1B", "lca"), "h1b": ("H-1B", "lca"),
          "perm": ("green card (PERM)", "perm"), "opt": ("OPT", None), "stem opt": ("OPT", None),
          "cpt": ("CPT", None)}
 DIRECTION_FILE = "direction.md"
+# The section of the user's own rules for how entries are written and how the agent works. No Direction
+# item: setup never asks for it. tools/check.py prints its lines in every mode
+OWN_RULES = "Rules for the agent"
 ITEM = re.compile(r"^(?:\d+[.)]|[-*])[ \t]+(.*)$")   # a top-level list line
 NUMBER = re.compile(r"^\d+[.)][ \t]")
 LABEL = re.compile(r"^(?:\*\*([^*\n]+?)\*\*|([^*:\n]+):)")   # a line's `**Label:**`, or a plain `Label:`
@@ -530,6 +533,20 @@ def shown(lines, found):
     """The item's lines as show prints them: each list line's text after its list mark, then its
     indented lines as they stand."""
     return [x for (first, end), t in found for x in [t] + [l.rstrip() for l in lines[first + 1:end]]]
+
+
+def own_rules(root):
+    """The list lines of direction.md's OWN_RULES section, as `show` prints an item's lines; [] when
+    direction.md or the section is missing (a Log gets the section with its first rule)."""
+    try:
+        text = direction_text(root)
+    except ConfigError:
+        return []
+    span = logfiles.section_span(text, OWN_RULES)
+    if span is None:
+        return []
+    lines = text[span[0]:span[1]].split("\n")
+    return shown(lines, [(r, t) for r, t in list_lines(lines) if not is_gap(t)])
 
 
 def direction_lines(root):

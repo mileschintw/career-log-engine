@@ -56,6 +56,7 @@ Tell the user, in one message: the versions from and to, each step, and what hap
 - `removed:` files come back, as the release has them.
 - `dropped:` files are Engine files the new release no longer has: a step deletes them (an edited one shows again in step 4).
 - The Log's own `.gitignore` lines are put back after each step, with no question.
+- `rule:` lines are what these releases change in how entries and outputs are written and in what you do on your own. Say in one or two sentences what they come to, and that step 4 asks the user about each one that differs from a rule of their own.
 
 When `to:` is a Dev build (`<version>-dev.<n>`), the same message also says that no Dev build is promised stable and that the newest release stays the default. The user hears this once in the upgrade: here, or in a message you already sent them in this upgrade (a 0.4.1 Log's own step 1 says it). Every later message, step 5's summary included, covers what the upgrade did and leaves the warning out.
 
@@ -79,20 +80,41 @@ For each `step: <version>`, in order:
 
 Done when `git -C <root> log --oneline <start>..HEAD` lists an `upgrade: Template <version>` commit for every `step:` line, each step's `review:` lines have the user's answer in that step's commit, and `git -C <root> status --short` prints nothing.
 
-## 4. This Log's Engine edits
+## 4. The user's own rules and Engine edits
 
-Only when the plan printed `edited:` lines. Ask the user, in one numbered message, for each edited file: merge their edits into the new Engine, or keep the release's version. Preselected: merge. Then `<py> -I <tool> reapply <root> <path>...` with the paths to merge (`--all` for every edited file); when the user keeps the release's version of every file, skip `reapply`. For each line it prints:
+Only when the plan printed `rule:` or `edited:` lines. The user's rules come first, because an answer about one settles the edit that holds it.
+
+**Compare the rules**, when there are `rule:` lines:
+1. List the user's own rules for how entries and outputs are written and how you work in this Log. Read each place they can stand:
+   - `direction.md`, whole;
+   - what the Log changed in Engine files: `git -C <root> diff refs/career-log-upgrade/v<from> <start> -- <path>...` with the `edited:` paths, and each `added:` and `overwritten:` file at `<start>`;
+   - instruction files the Log holds beside the Engine (`CLAUDE.local.md`, `GEMINI.md`, `.claude/`, `.cursor/`);
+   - your own memory and the instructions loaded in this session, for what they say about this Log, its entries or its outputs.
+2. Hold each `rule:` line against that list. Two rules differ when some entry, output or run would come out differently under each, whatever files they stand in: git merges two such rules without a conflict.
+
+**Ask once**, in one numbered message, when a pair differs or there are `edited:` files:
+- Each pair that differs: the user's rule and where it stands, the release's rule, and what would change, shown on one of their own entries or outputs. The answers: keep theirs, take the release's, or a mix you word for them. Preselected: keep theirs. Say that a rule they keep goes into `direction.md`, which no upgrade replaces.
+- Each edited file, for what in it is no rule of such a pair: merge their edits into the new Engine, or keep the release's version. Preselected: merge.
+
+With no pair that differs, ask nothing about rules, and say so in step 5's summary, with how many of the user's rules you compared.
+
+**Write each answer about a rule:**
+- **Theirs, or a mix:** one line in `direction.md`, with its source: `(user, YYYY-MM-DD)`, the date of the rule's own source, else of this answer. A rule for the text of applications goes under `## Writing preferences for applications`, any other under `## Rules for the agent`, a heading you add at the end of the file when it is missing. It replaces the user's older line there. An Engine file that held the rule keeps the release's text in that place, so that the rule has one home.
+- **The release's:** the user's line leaves `direction.md` or their own file, and an Engine file keeps the release's text in that place.
+- A rule outside the Log (your memory, a global instructions file) that the answer makes wrong: name it and where it stands, and change it on the user's yes.
+
+**Merge the Engine edits**, when there are `edited:` lines: `<py> -I <tool> reapply <root> <path>...` with the paths to merge (`--all` for every edited file); when the user keeps the release's version of every file, skip `reapply`. For each line it prints:
 - **`merged: <path>`:** show the user `git -C <root> diff -- <path>`, one hunk at a time: what they had changed, and where it now sits in the new text. A hunk they no longer want goes back to the release's text.
-- **`conflict: <path>: <n>`:** the file holds `<n>` conflicts between `<<<<<<< this Log` and `>>>>>>> <to>`. Show each to the user with both sides, write the text they choose, and remove the markers.
+- **`conflict: <path>: <n>`:** the file holds `<n>` conflicts between `<<<<<<< this Log` and `>>>>>>> <to>`. Show each to the user with both sides, write the text they choose, and remove the markers. A conflict that holds only a rule they already answered takes the release's text, with no second question; the same goes for a merged hunk.
 - **`review: <path>`:** the new release has no such file. Show the user their version (`git -C <root> show <start>:<path>`) and ask whether to keep it as their own file, written back at that path, or let it go.
 
-Then commit, with `--allow-empty` (every file may keep the release's version), as `upgrade: this Log's Engine edits on Template <to>`, with the body `The upgrade to the released Template <to> (the upgrade mode), not an Engine change to review.`, and the files kept at the release's version listed in it (`Kept the release's version: <paths>`), so a later session can merge them from `git -C <root> show <start>:<path>`.
+Then commit, when there were `edited:` files or an answer changed a file, with `--allow-empty` (every file may keep the release's version), as `upgrade: this Log's rules and Engine edits on Template <to>`, with the body `The upgrade to the released Template <to> (the upgrade mode), not an Engine change to review.`, and the files kept at the release's version listed in it (`Kept the release's version: <paths>`), so a later session can merge them from `git -C <root> show <start>:<path>`.
 
-Done when every edited file has the user's answer, `git -C <root> grep -n "^<<<<<<< this Log"` finds nothing, and `git -C <root> status --short` prints nothing.
+Done when every `rule:` line has been compared with every place item 1 names, every pair that differs and every edited file has the user's answer, each rule they kept is a line of `direction.md`, `git -C <root> grep -n "^<<<<<<< this Log"` finds nothing, and `git -C <root> status --short` prints nothing.
 
 ## 5. The user's yes
 
-Show the user `git -C <root> log --oneline <start>..HEAD`, `git -C <root> diff --stat <start>..HEAD` and a short summary of what each step changed in the Log: per `step:`, its Engine files, the front-page text step 3 item 1 names and what its guide changed; then the Engine edits step 4 merged or kept. That is the whole summary: the plan message already told the user the rest. Ask them to read the full diff in their editor. Then:
+Show the user `git -C <root> log --oneline <start>..HEAD`, `git -C <root> diff --stat <start>..HEAD` and a short summary of what each step changed in the Log: per `step:`, its Engine files, the front-page text step 3 item 1 names and what its guide changed; then step 4's result: each rule kept, taken or mixed, or that none differed, and the Engine edits merged or kept. That is the whole summary: the plan message already told the user the rest. Ask them to read the full diff in their editor. Then:
 - **Yes:** `git -C <root> push`.
 - **A change:** make it, commit it as `upgrade: <what changed>`, and show the log and stat again.
 - **Undo the whole upgrade:** on their explicit yes to dropping every commit since `start:`, `git -C <root> reset --hard <start>`; nothing else is lost, since the tree was clean at `start:`.
