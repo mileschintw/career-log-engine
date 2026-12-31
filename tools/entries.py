@@ -374,8 +374,11 @@ A text or wording that starts with `-` goes after `--`, with every flag before t
   - `cut: <where>: <words> (<rule>)` for each changed line of an entry named, and each deleted one
     whose rule is not `superseded:` or `held:` (the others say its fact stays), that lost what its
     entry, or a part of its series named, holds nowhere now (cut_parts): a number, a name, a `not` or
-    an `only`, a clause dropped whole (CLAUSE_WORDS), and other words once the line lost CUT_WORDS of them. Paths, commits, excerpt keys and
-    their turns, the date the user said it and clock times are sources, not cut words. It misses a
+    an `only`, a clause dropped whole (CLAUSE_WORDS), and other words once the line lost CUT_WORDS of
+    them. For a changed line whose rule is `held:`, also a sentence, or a piece of one, of LEFT_WORDS
+    or more that the rewrite dropped and the entry does not have word for word, even when each of its
+    words stands somewhere in the entry. Paths, commits, excerpt keys and their turns, the date the
+    user said it and clock times are sources, not cut words. It misses a
     shorter loss with none of these, and a long number the entry holds about something else;
   - `deleted: <where>: <rule>` for each deleted line and `merged: <where>: <rule>` for each changed
     line whose rule starts with `merge`, in the file's order, the lines of one section with the same
@@ -4193,6 +4196,8 @@ RULE_KIND = re.compile(r"(%s):\s*\S" % "|".join(RULE_KINDS), re.I)
 QUOTED = re.compile("\"([^\"]+)\"|\u201c([^\u201d]+)\u201d|\u300c([^\u300d]+)\u300d")   # a held: rule's words from its source
 CUT_WORDS = 6   # a line's lost words are a cut: line from this many its entry holds nowhere else
 CLAUSE_WORDS = 8   # and a run of this many dropped in one piece, two of them held nowhere else, is one whatever the line lost
+LEFT_WORDS = 4   # words that make a dropped piece the detail a `held:` rule says left the line
+SENTENCE_END = re.compile(r"[.!?\u3002\uff01\uff1f][)\"'*`]*$")
 CJK = "\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
 CUT_TOKENS = re.compile(r"[%s]|[^\s%s]+" % (CJK, CJK))   # a CJK character is a word of its own
 # where a fact comes from, not the fact: a path or URL, a commit, an excerpt's key, a chat's turn, a clock time
@@ -4264,13 +4269,21 @@ def gone_words(tokens, span, held):
     return out
 
 
-def cut_parts(old, new, held):
+def whole_words(text):
+    """text's words in order, one space on each side, so a run of them can be looked for whole."""
+    return " %s " % " ".join(filter(None, map(bare_word, CUT_TOKENS.findall(cut_text(text)))))
+
+
+def cut_parts(old, new, held, entry=None):
     """What the line old lost that held (held_words of its entry now) lacks: a gone fact is a number,
     or a name (a capital, not at a sentence's start). new is the line that rewrites it: each run of
     words the rewrite drops that holds a gone fact, or a word of SMALL_WORDS the new line has no more,
     or any gone word once the line lost CUT_WORDS of them, or is a clause of CLAUSE_WORDS or more with two gone words. new None (a deleted line said to stay in
     others, whose words change): each gone fact with the two words on each side, and so each gone
-    word once the line lost CUT_WORDS of them and half of its words of four letters."""
+    word once the line lost CUT_WORDS of them and half of its words of four letters.
+    entry (whole_words of the entry now), for a line whose rule says a detail left it: also each
+    sentence, or piece of one, the rewrite drops, of LEFT_WORDS or more with two the new line lacks,
+    unless the entry has it whole."""
     old = cut_text(old)
     at = [m.span() for m in CUT_TOKENS.finditer(old)]
     tokens = [old[a:b] for a, b in at]
@@ -4298,20 +4311,31 @@ def cut_parts(old, new, held):
     runs = [(i, j, gone_words(tokens, range(i, j), held)) for tag, i, j, _, _ in
             difflib.SequenceMatcher(None, words, now, autojunk=False).get_opcodes() if tag in ("delete", "replace")]
     most = len(lost([k for _, _, gone in runs for k in gone])) >= CUT_WORDS
-    return [text(i, j) for i, j, gone in runs if any(fact(k) for k in gone) or gone and most
-            or j - i >= CLAUSE_WORDS and 2 <= len(lost(gone))
-            or any(words[k] in SMALL_WORDS and words[k] not in now for k in range(i, j))]
+    spans = [(i, j) for i, j, gone in runs if any(fact(k) for k in gone) or gone and most
+             or j - i >= CLAUSE_WORDS and 2 <= len(lost(gone))
+             or any(words[k] in SMALL_WORDS and words[k] not in now for k in range(i, j))]
+    if entry is not None:
+        kept, sources = held_words(new), source_words(tokens)
+        for i, j, _ in runs:
+            ends = [k + 1 for k in range(i, j) if k + 1 == j or SENTENCE_END.search(tokens[k])]
+            for a, b in zip([i] + ends, ends):
+                said = [words[k] for k in range(a, b) if words[k] and k not in sources]
+                if (len(said) >= LEFT_WORDS and len(lost(gone_words(tokens, range(a, b), kept))) >= 2
+                        and " %s " % " ".join(said) not in entry and not any(x <= a and b <= y for x, y in spans)):
+                    spans.append((a, b))
+    return [text(a, b) for a, b in sorted(spans)]
 
 
 def review_lines(root, paths, usual):
     """The review block's lines on the usual files' changes, one per change, before join_lines:
     [(kind, where, text)], the cut: lines first, each with its change's rule in parentheses."""
-    out, cuts, held = [], [], {}
+    out, cuts, held, whole = [], [], {}, {}
     series = {p: one_value(front_matter("\n".join(file_lines(root, p, None))).get("series")) for p in paths}
     def held_by(path):   # the words of the entry the line was in, and of the parts of its series in this diff
         if path not in held:
             near = [p for p in paths if p == path or series[path] and series[p] == series[path]]
-            held[path] = held_words("\n\n".join("\n".join(file_lines(root, p, None)) for p in near))
+            now = "\n\n".join("\n".join(file_lines(root, p, None)) for p in near)
+            held[path], whole[path] = held_words(now), whole_words(now)
         return held[path]
     for s in usual:
         rule = s["rule"].lower()
@@ -4320,10 +4344,13 @@ def review_lines(root, paths, usual):
         elif s["kind"] == "changed" and rule.startswith("merge"):
             out.append(("merged", s["where"], s["rule"]))
         path = re.match(r"(.*?)(:\d|$)", s["where"]).group(1)
-        # a superseded: or held: line is on the list as gone, with what replaced or holds it; the other rules say it stays
+        # a deleted superseded: or held: line is on the list as gone, with what replaced or holds it; the other
+        # rules say it stays. A changed held: line's rule says a detail left it, so that detail is on the list too
         if path in series and s["old"] and not s["old"][0].startswith("<!--") and (s["kind"] == "changed" or
                                             s["kind"] == "deleted" and not rule.startswith(("superseded", "held"))):
-            parts = cut_parts(s["old"][0], s["new"][0] if s["kind"] == "changed" else None, held_by(path))
+            words = held_by(path)
+            parts = cut_parts(s["old"][0], s["new"][0] if s["kind"] == "changed" else None, words,
+                              whole[path] if s["kind"] == "changed" and rule.startswith("held") else None)
             if parts:
                 cuts.append(("cut", s["where"], "%s (%s)" % (" … ".join(parts), s["rule"])))
     return cuts + out
