@@ -73,7 +73,7 @@ Each mode, a request that starts it (any wording works), and when it fits. From 
 |---|---|---|
 | **guide** | "introduce this repo and set me up", "what can it do?", "what next?" | The user asks what this repo is or can do, where to start, or what to do next |
 | **log** | "log this to my career log" | Something worth remembering just happened |
-| **consolidate** | "consolidate the <project> entry" | An experience has finished, or an entry is full of gaps |
+| **consolidate** | "consolidate the <project> entry", "clean up my entries" | An experience has finished, an entry is full of gaps, or entries have grown too long |
 | **interview** | "prep me for the <company> interview", "give me a mock interview" | An interview is scheduled, or the user wants a mock interview |
 | **stories** | "prepare this BQ", "behavioural questions", a pasted list of BQs, "keep this story" | The user wants to prepare a behavioural question, no interview needed, or says a story is good and should be kept |
 | **fit** | "should I apply to <URL>?", "how well do I fit <URL>?", "what should I learn for these postings?", "what should I learn to work at <kind of company>?", "does <company> sponsor H-1B?" | The user asks how well they fit a posting, whether to apply, or what they are missing for it, what to learn for the postings they target or for a kind of employer with no saved postings, or whether an employer sponsors a US visa. Not for "apply to <URL>", which is `write` |
