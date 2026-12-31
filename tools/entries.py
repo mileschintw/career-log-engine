@@ -120,8 +120,11 @@ entry is over the threshold at more than THRESHOLD tokens, half of what Read ret
   and `check: record note: <file>:<line>: <text>`, a line that says `superseded` or `moved to` (a
   note about the record goes; a fact about the work, such as an earlier design, stays).
   `--consolidated <entry>...` (consolidate's Done when) reads only those entries: their findings
-  above, the series and README findings that name them, and `pending not empty: <entry>` and
-  `contribution category missing: <entry> <label>`, a label of `## My contribution` (CONTRIBUTION;
+  above, the series and README findings that name them, `template comments left: <entry>:
+  <sections>` (a comment `new` copied from entries/_template.md, known by its first COMMENT_WORDS
+  words, so one an older template wrote counts too, under the title or in a section that holds
+  something), `pending not empty: <entry>` and `contribution category missing: <entry> <label>`,
+  a label of `## My contribution` (CONTRIBUTION;
   words may follow it inside the bold, `**I led, with help from AI agents:**`) missing, or with
   nothing after it or indented under it.
   Exit 1 when it prints a finding, else `OK: <n> entries, no findings` and exit 0.
@@ -340,7 +343,10 @@ A text or wording that starts with `-` goes after `--`, with every flag before t
     to the usual files prints `(no line deleted: lines were added only)` in the fence;
   - a `rule:` line for each kind of line the change list holds, saying what consolidate step 5's
     rules give it (DIFF_RULES): `rule: deleted and changed: ...` when a usual file has a deleted:
-    or changed: line, `rule: moved: ...` when there is a moved: line, and one `rule: other Log
+    or changed: line, `rule: moved: ...` when there is a moved: line, `rule: template comments:
+    <file>: <N> lines ...` for the deleted lines of comments in an entry named that are, word for
+    word, comments of entries/_template.md (the list and the review file leave them out, the diff
+    file has them), and one `rule: other Log
     file: <file>: ...` or `rule: not consolidate's to change: <file>: ...` per such heading;
   - `size: <file>: <N> tokens, <K> KB` for each entry and part named (tokens as `list` counts them);
   - `diff file: .build/diff/<entry's file name>.diff`, the full diff, nothing cut (rewritten on
@@ -784,7 +790,7 @@ WORDINGS = "stories/wordings"
 UNFINISHED = ("raw", "pending")
 MARKERS = ("raw", "pending", "core")   # the markers story-add writes
 TALKING_SECTIONS = ("Stories", "Opening", "Cue lines", "Follow-ups")   # a Talking points file's, in order
-MAX_CUE_LINES = 7         # a Talking points file's cue lines; detail beyond them goes to Likely questions
+MAX_CUE_LINES = 7         # a Talking points file's cue lines; detail beyond them stays in its section
 STORY_SPLIT = re.compile(r";\s+(?=\*\(|\[)")
 MARKER = re.compile(r"\*\(([^)*]+)\)\*\s*")
 LINK = re.compile(r'\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)(?:[ \t]+"([^"\n]*)")?\)')   # label, target, title
@@ -800,6 +806,8 @@ QUOTE = re.compile(r'"([^"]+)"|“([^”]+)”|「([^」]+)」|『([^』]+)』')
 PHRASING_FORM = re.compile(r'- \*\*([a-z0-9][a-z0-9-]*):\*\* ["“「『].*["”」』] \(((?:[^()]|\([^()]*\))*)\)', re.I)
 SETTLED_FORM = re.compile(r'Settled: (?:use|both|do not use) ["“「『].*\)\.?')
 PENDING_LINE = re.compile(r"- (\d{4}-\d{2}-\d{2}):")
+COMMENT = re.compile(r"<!--(.*?)-->", re.S)
+COMMENT_WORDS = 5         # a comment that starts with as many words of a template comment is the template's
 OUTPUT_PATH = re.compile(r"(?<![A-Za-z0-9_-])outputs/[\w.-]")   # CJK text may run into it
 RECORD_NOTE = re.compile(r"\b(?:superseded|moved to)\b", re.I)
 SOURCE_PATH = re.compile(r"(?<![A-Za-z0-9_-])sources/[^\s)`\"'<>\]|;,（）。，、；：「」『』]*")
@@ -987,8 +995,9 @@ def cmd_check(root, today, consolidated=None):
         entries = [e for e in entries if e.path in consolidated]
         found = [f for f in found if set(f[0]) & set(consolidated)]
         notes = [n for n in notes if set(n[0]) & set(consolidated)]
+        known = comment_words(root, COMMENT_WORDS)
         for e in entries:
-            found += [((e.path,), line) for line in consolidated_findings(e)]
+            found += [((e.path,), line) for line in comment_findings(e, known) + consolidated_findings(e)]
     for _, line in found:
         print(line)
     for _, line in notes:
@@ -1165,6 +1174,27 @@ def shape_findings(e, targets, cutoff):
     out += phrasing_findings(e, targets)
     out += results_findings(e)
     return out
+
+
+def comment_words(root, n=None):
+    """The words of each comment in entries/_template.md, or its first n."""
+    path = os.path.join(root, "entries", "_template.md")
+    text = read(path) if os.path.isfile(path) else ""
+    return {tuple(c.split()[:n]) for c in COMMENT.findall(text)}
+
+
+def template_comments(text, known, n=None):
+    """The matches of the comments in an entry's text whose words, or first n, are in known (comment_words)."""
+    return [m for m in COMMENT.finditer(text) if tuple(m.group(1).split()[:n]) in known]
+
+
+def comment_findings(e, known):
+    names = []
+    for m in template_comments(e.text, known, COMMENT_WORDS):
+        above = [line[3:].strip() for _, line in lines_of(e.text[:m.start()]) if line.startswith("## ")]
+        if not above or not section_empty(e.text, above[-1])[0]:
+            names.append(above[-1] if above else "under the title")
+    return ["template comments left: %s: %s" % (e.path, ", ".join(dict.fromkeys(names)))] if names else []
 
 
 def consolidated_findings(e):
@@ -3873,7 +3903,18 @@ def diff_blocks(out):
     return res
 
 
-def change_list(root, out, usual):
+def comment_lines(root, path, known):
+    """The numbers of the lines of path in the index that hold nothing but a template comment."""
+    text, out = "\n".join(file_lines(root, path, "")), set()
+    for m in template_comments(text, known):
+        before, after = text[:m.start()].rpartition("\n")[2], text[m.end():].partition("\n")[0]
+        if not before.strip() and not after.strip():
+            first = text.count("\n", 0, m.start()) + 1
+            out.update(range(first, first + m.group(0).count("\n") + 1))
+    return out
+
+
+def change_list(root, out, usual, comments=()):
     """The change list of git diff output, as (path, line, change), covering each non-blank deleted
     line: `changed:` with the added line that rewrites it (pair_lines, trim_pair), `moved:` when a
     line added elsewhere in the usual paths is the same text (a run of them in a row, to one file in
@@ -3881,7 +3922,8 @@ def change_list(root, out, usual):
     path outside usual also gets `added: <path>:<new line> (<section>): <text>` for each non-blank
     line added with no deleted line it rewrites; in a usual path that line's `line` is None (the
     list leaves it out). change is the review file's (cmd_diff): {"kind", "where", "old", "new"},
-    old and new lists of whole lines, a move's "to" and a rewrite's "short" (its line's text)."""
+    old and new lists of whole lines, a move's "to" and a rewrite's "short" (its line's text). A
+    deleted line whose (path, old line) is in comments is left out."""
     blocks, olds, news = diff_blocks(out), {}, {}
     def where(path, n, end=None, rev=""):
         seen = olds if rev == "" else news
@@ -3894,7 +3936,7 @@ def change_list(root, out, usual):
     # items: (path, n, line, change), a move's change ((dest path, n), text) until fold
     items, gone, pending = [], [], []   # gone: (path, n, text) deleted with no rewrite; pending: added, unpaired
     for old, new, dels, adds in blocks:
-        paired = set()
+        dels, paired = [d for d in dels if (old, d[0]) not in comments], set()
         for i, j in pair_lines([t for _, t in dels], [t for _, t in adds]):
             if i is not None and j is not None:
                 was, now, _ = trim_pair(dels[i][1], adds[j][1])
@@ -4177,7 +4219,9 @@ def cmd_diff(root, paths, paste):
     usual = set(paths) | set(USUAL)
     files = {p: [] for p in changed}   # each changed file's change-list lines, in the diff's order, then the untracked
     reviews = {p: [] for p in changed}   # and its review file's changes
-    for path, line, change in change_list(root, out, usual):
+    known = comment_words(root)
+    comments = {(p, n) for p in paths for n in comment_lines(root, p, known)}
+    for path, line, change in change_list(root, out, usual, comments):
         if line:
             files[path].append(line)
         reviews[path].append(change)
@@ -4204,6 +4248,11 @@ def cmd_diff(root, paths, paste):
         groups.append((heading, path, rule, reviews[path]))
     if any(l.startswith("moved: ") for l in lines):
         rules.append("rule: moved: " + DIFF_RULES["moved"])
+    for p in paths:
+        gone = sum((old, n) in comments for old, _, dels, _ in diff_blocks(out) if old == p for n, _ in dels)
+        if gone:
+            rules.append("rule: template comments: %s: %d lines deleted, left out of the list: the instructions"
+                         " entries/_template.md keeps, no fact of the entry" % (p, gone))
     words = sum(len(t.split()) for _, _, dels, adds in diff_blocks(out) for _, t in dels + adds)
     small = len(paths) == 1 and words <= PASTE_WORDS
     if small:
