@@ -3,7 +3,7 @@
 
   python3 -I tools/tests/test_entries.py
 """
-import datetime, importlib.util, io, os, re, shutil, subprocess, sys, tempfile, unittest
+import datetime, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -3696,11 +3696,11 @@ class ConsolidateHelpersTest(WriteLog):
             text = re.sub(r"(?m)^series:.*$", "series: " + series, self.read(path))
             self.write(path, text.replace("in the first year of the shop", "") if path == BIG else text)
         self.write(BIG, self.read(BIG).replace("The belts ran at 340 widgets an hour .", "The belts ran."))
-        self.assertEqual([l[0] for l in entries.review_lines(self.root, paths, old)], ["cut"])
+        self.assertEqual([l[0] for l in entries.review_lines(self.root, paths, old)[0]], ["cut"])
         self.write(paths[1], self.read(paths[1]) + "\nThe belts ran at 340 widgets an hour.\n")
-        self.assertEqual(entries.review_lines(self.root, paths, old), [])
+        self.assertEqual(entries.review_lines(self.root, paths, old)[0], [])
         self.write(paths[1], re.sub(r"(?m)^series:.*$", "series:", self.read(paths[1])))   # another entry of the batch
-        self.assertEqual([l[0] for l in entries.review_lines(self.root, paths, old)], ["cut"])
+        self.assertEqual([l[0] for l in entries.review_lines(self.root, paths, old)[0]], ["cut"])
 
     def test_review_refuses_a_rule_with_no_kind_or_no_quote(self):
         """#73: `held in the README` was written with the README unopened."""
@@ -3729,6 +3729,97 @@ class ConsolidateHelpersTest(WriteLog):
         path = ".build/diff/2028-01-big.review.md"
         self.write(path, self.read(path) + "\n### 99. moved: %s:21 -> %s:40\n\nOld:\n> - A fact.\n\nRule: moved to Results\n" % (BIG, BIG))
         self.assertEqual(self.review()[0], 0)
+
+    def test_review_again_names_each_cut_word_still_gone(self):
+        """#77: some of a line's cut words put back, and the rest, too few to list by themselves,
+        stood only on a `no longer: cut:` line, as if they were back too."""
+        start = "- Tools: all of them stay on one long wide bench beside the door, "
+        old = start + "a caliper, sorting by belts and by chutes, putty, a ratchet and OpenGate."
+        rules = {"changed: ": 'held: notes/tools.md: "a ratchet and putty"', "": "other: padding"}
+        def again(new, more=""):
+            self.write(BIG, re.sub(r"(?m)^- Tools: .*$(\n- More.*$)?", start + new + more, self.read(BIG)))
+            self.tool("diff", BIG)
+            self.fill_rules(rules)
+            code, lines, block = self.review("--again")
+            self.assertEqual(code, 0, lines)
+            return [re.sub(r" \(held: .*", "", l.replace(BIG, "")) for l in block if "cut" in l.split(":")[0] or l.startswith("no longer")]
+        self.reviewed(old, start + "a caliper.", rules)
+        code, lines, block = self.review()
+        self.assertEqual(code, 0, lines)
+        first = [re.sub(r" \(held: .*", "", l.replace(BIG, "")) for l in block if l.startswith("cut: ")]
+        self.assertEqual(len(first), 1, block)
+        self.assertRegex(first[0], r"^cut: :\d+ \(## One line\): sorting by belts and by chutes, putty, a ratchet and OpenGate\.$")
+        at = first[0].split("): ")[0][len("cut: "):] + "): "
+        self.assertEqual(again("a caliper."), [])
+        self.assertEqual(again("a caliper, a ratchet, putty and OpenGate."), ["cut now: %ssorting by belts and by chutes," % at])
+        self.assertEqual(again("a caliper, sorting by belts and by chutes, a ratchet and OpenGate."), ["cut now: %sputty," % at])
+        # in another line of the entry (which the block shows as new text), or all of it back
+        self.assertEqual(again("a caliper, sorting by belts and by chutes, a ratchet and OpenGate.", "\n- More: putty."),
+                         ["cut now: %sputty," % at])
+        self.assertEqual(again("a caliper; sorting by belts and by chutes, putty, a ratchet and OpenGate."), ["no longer: " + first[0]])
+
+    def test_still_cut_names_what_the_entry_lacks(self):
+        """old's first and second rewrite, each with the entry's other lines: the second list's parts."""
+        def cut(old, first, second, more="", later=None, held=True):
+            then, now = "%s\n%s" % (first or "", more), "%s\n%s" % (second or "", more if later is None else later)
+            def spans(new, text):
+                return entries.cut_spans(old, new, entries.held_words(text), entries.whole_words(text) if held and new else None)
+            a = spans(first, then)
+            shown = {"spans": a, "gone": entries.words_cut(old, a, entries.held_words(then)),
+                     "line": None if first is None else entries.whole_words(first)}
+            b = entries.still_cut(old, second, spans(second, now), shown, entries.held_words(now))
+            return [entries.cut_text(old)[x:y] for x, y in b]
+        elsewhere = "- Elsewhere: by hand, at night, in the lab, but slow, with a door."
+        gate = "The gate was not slow and held for two weeks, but not with OpenGate, by Ana Lopez."
+        # nothing changed; then a part back, and the rest whole: its `not` too, its words all over the entry
+        self.assertEqual(cut(gate, gate[:44] + ".", gate[:44] + ".", elsewhere), ["but not with OpenGate, by Ana Lopez."])
+        self.assertEqual(cut(gate, gate[:44] + ".", gate[:44] + ", by Ana Lopez.", elsewhere), ["but not with OpenGate,"])
+        self.assertEqual(cut(gate, gate[:44] + ".", gate, elsewhere), [])
+        lab = "The gate was fixed for two long weeks and then held, in the lab by hand with Ana Lopez."
+        self.assertEqual(cut(lab, lab[:51] + ".", lab[:51] + " with Ana Lopez.", elsewhere), ["in the lab by hand"])
+        # short words only, a name in brackets, and a source, which is no cut
+        self.assertEqual(cut("It held, in the lab, with Ana Lopez.", "It held.", "It held, with Ana Lopez.", elsewhere), ["in the lab,"])
+        self.assertEqual(cut("It held (AWS), with putty.", "It held.", "It held, with putty."), ["(AWS),"])
+        self.assertEqual(cut("It held with Ana Lopez (notes-2031-04-20 T4).", "It held.", "It held with Ana Lopez."), [])
+        # a caveat or a name put back on another line is not this one's; nor is a line's other `not`
+        two = "The gate is not safe to use at night, and does not close by itself."
+        self.assertEqual(cut(two, "The gate is safe to use at night.", "The gate is safe to use at night, and does not close by itself."), ["not"])
+        for old, new, other in (("The gate ran, but not at night.", "The gate ran.", "The belt ran, but not at night."),
+                                ("The gate is not safe to use.", "The gate is safe to use.", "Mind the step and do not slip."),
+                                ("Only the gate ran.", "The gate ran.", "Only the belt ran."),
+                                ("It held, with Ana Lopez.", "It held.", "The belt ran, with Ana Lopez.")):
+            first = cut(old, new, new)
+            self.assertEqual(len(first), 1, old)
+            self.assertEqual(cut(old, new, new, "", other), first, old)
+        night = "The gate ran, but not at night, and not by hand."
+        self.assertEqual(cut(night, "The gate ran.", "The gate ran, but not at night.", elsewhere), ["and not by hand."])
+        # a number whose line came back with another fact beside it
+        self.assertEqual(cut("It had 7 jams in 240 s", "It ran", "It had 7 pauses in 240 s", "Few jams."), ["jams"])
+        # a line changed at the first look and deleted at the second
+        self.assertEqual(cut("The gate ran but not at night.", "The gate ran.", None, elsewhere), ["but not at night."])
+        # a deleted line whose words went to another line, in other words
+        old = "read the belts change for hours and objected to stale misleading comments"
+        self.assertEqual(cut(old, None, None, "the belts change", old.replace("stale ", "")), ["objected to stale misleading comments"])
+        self.assertEqual(cut(old, None, None, "the belts change", "for hours read the belts change; stale, misleading comments objected to"), [])
+
+    def test_review_again_keeps_a_cut_line_when_only_its_rule_changed(self):
+        old = "- The gate on the wide door held for two long weeks. The crew cleaned chutes with putty every morning."
+        more = "\n- Every crew has putty, and a morning. They cleaned the chutes, with care."
+        code, lines, block = self.reviewed(old + more, old[:51] + more, {"changed: ": 'held: notes/crew.md: "putty every morning"',
+                                                                            "": "other: padding"})
+        self.assertEqual((code, len([l for l in block if l.startswith("cut: ")])), (0, 1), lines)
+        self.fill_rules({"changed: ": "other: not needed", "": "other: padding"})
+        code, lines, block = self.review("--again")
+        self.assertRegex("\n".join(block), r"(?m)^cut now: .*: The crew cleaned chutes with putty every morning\. \(other: not needed\)$")
+        self.assertNotIn("no longer: cut", "\n".join(block))
+        # a list an older Engine saved cannot say what is still cut: the whole list is shown again
+        path = os.path.join(self.root, ".build", "diff", "2028-01-big.shown.json")
+        shown = json.loads(self.read(".build/diff/2028-01-big.shown.json"))
+        del shown["cuts"]
+        self.write(".build/diff/2028-01-big.shown.json", json.dumps(shown))
+        code, lines, _ = self.review("--again")
+        self.assertEqual((code, lines[0].split(":")[0]), (2, "FAIL nothing shown"), lines)
+        self.assertIn("without --again", lines[-1])
 
     def test_review_joins_the_lines_that_share_a_rule(self):
         old = "\n".join("- Old fact %s." % c for c in "abcde")
