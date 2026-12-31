@@ -536,17 +536,21 @@ def shown(lines, found):
 
 
 def own_rules(root):
-    """The list lines of direction.md's OWN_RULES section, as `show` prints an item's lines; [] when
-    direction.md or the section is missing (a Log gets the section with its first rule)."""
+    """Every line of direction.md's OWN_RULES section that is no blank line, comment or heading, a
+    top-level line without its list mark; [] when direction.md or the section is missing (a Log gets
+    the section with its first rule). People edit it by hand, and a rule left out would be broken
+    without a word: so a plain paragraph, a wrapped line and a second section of the name all count."""
     try:
         text = direction_text(root)
     except ConfigError:
         return []
-    span = logfiles.section_span(text, OWN_RULES)
-    if span is None:
-        return []
-    lines = text[span[0]:span[1]].split("\n")
-    return shown(lines, [(r, t) for r, t in list_lines(lines) if not is_gap(t)])
+    out, inside = [], False
+    for line in logfiles.blank_comments(text).splitlines():
+        if re.match(r"##?[ \t]", line):
+            inside = line.lstrip("#").strip().lower() == OWN_RULES.lower()
+        elif inside and line.strip() and not line.startswith("#"):
+            out.append(re.sub(r"^(?:\d+[.)]|[-*+])[ \t]+", "", line.rstrip()))
+    return out
 
 
 def direction_lines(root):

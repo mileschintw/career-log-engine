@@ -4,7 +4,7 @@ Move this Log to a newer Template release: replace the Engine with the release's
 
 This mode has no *Trigger check*: the check is part of the Engine it replaces, and an old one can stop on what the upgrade fixes. Its step 1 pulls the Log itself.
 
-Placeholders: `<root>` is the Log's root, `<py>` is `python3` (`py -3` on Windows, [SKILL.md › Platforms](../SKILL.md#platforms)), `<url>` is the Template's repo, https://github.com/mileschintw/career-log-template.git, unless the user names another (a fork they made their Log from), `<tool>` is `<root>/.build/upgrade/tools/upgrade.py`. Commit with the Log's local git identity (`git -C <root> config --local user.email`; when it is unset, stop and ask the user: the global one may belong to someone else).
+Placeholders: `<root>` is the Log's root, `<py>` is `python3` (`py -3` on Windows, [SKILL.md › Platforms](../SKILL.md#platforms)), `<url>` is the Template's repo, https://github.com/mileschintw/career-log-template.git, unless the user names another (a fork they made their Log from), `<tool>` is `<root>/.build/upgrade/tools/upgrade.py`, and `<from>`, `<to>` and `<start>` are the values step 2's `plan` prints as `from:`, `to:` and `start:`. Commit with the Log's local git identity (`git -C <root> config --local user.email`; when it is unset, stop and ask the user: the global one may belong to someone else).
 
 ## 1. Start, from the target release
 
@@ -37,6 +37,8 @@ Done when `<tool>` exists and you are following the target's text of this mode.
 
 ## 2. Plan
 
+With no *Trigger check* here, no `own rule:` line is printed: read `direction.md › Rules for the agent` yourself, when the Log has it, and follow it from here on.
+
 `<py> -I <tool> plan <root>`, with `--to <version>` when the user named one (a Dev build too) and `--url <url>` when `<url>` is not the default. It prints:
 - **`OK:`** the Log is at the target already: tell the user, run `<py> -I <tool> clean <root>`, and end the mode. On a Log at a Dev build, the line says the newest release is not after it: tell the user they can name a later Dev build.
 - **`stop: the target <x> is older than this Log's version`:** a Dev build before the Log's own. Show the line, and ask for a later version or end the mode with `clean`.
@@ -47,7 +49,7 @@ Done when `<tool>` exists and you are following the target's text of this mode.
 - **`stop: no release v<x> at <url>`:** show the user the releases the line lists, and run `plan` again with `--to` set to the one they pick.
 - **`stop: no release tags at <url>`:** `<url>` holds no release: check it with the user, as for a failed fetch below.
 - **`error:`** (a git call failed, exit 2): show it to the user. A failed fetch is the network or `<url>`: fix it with them and run `plan` again; for any other, run `clean` and end the mode.
-- **The plan:** `from:`, `to:`, `start:`, one `step:` line per release in order, and the Engine files this Log changed since `from:`. Keep `start:`: it is the commit the upgrade can go back to. When `to:` is not the version of step 1's ref, go back to step 1 with `to:`'s version, so that the tool and this text are that release's.
+- **The plan:** `from:`, `to:`, `start:`, one `step:` line per release in order, the Engine files this Log changed since `from:`, and a `rule:` line per change to how you write and work. Keep `start:`: it is the commit the upgrade can go back to. When `to:` is not the version of step 1's ref, go back to step 1 with `to:`'s version, so that the tool and this text are that release's.
 
 Tell the user, in one message: the versions from and to, each step, and what happens to the Engine files the Log changed, then ask whether to go on:
 - `edited:` files are replaced by the new release's; their version stays in git history, and step 4 offers to merge their edits into the new Engine.
@@ -87,20 +89,20 @@ Only when the plan printed `rule:` or `edited:` lines. The user's rules come fir
 **Compare the rules**, when there are `rule:` lines:
 1. List the user's own rules for how entries and outputs are written and how you work in this Log. Read each place they can stand:
    - `direction.md`, whole;
-   - what the Log changed in Engine files: `git -C <root> diff refs/career-log-upgrade/v<from> <start> -- <path>...` with the `edited:` paths, and each `added:` and `overwritten:` file at `<start>`;
+   - what the Log changed in Engine files: each `added:` and `overwritten:` file at `<start>`, and, when there are `edited:` paths, `git -C <root> diff refs/career-log-upgrade/v<from> <start> -- <path>...` with them;
    - instruction files the Log holds beside the Engine (`CLAUDE.local.md`, `GEMINI.md`, `.claude/`, `.cursor/`);
    - your own memory and the instructions loaded in this session, for what they say about this Log, its entries or its outputs.
-2. Hold each `rule:` line against that list. Two rules differ when some entry, output or run would come out differently under each, whatever files they stand in: git merges two such rules without a conflict.
+2. Hold each `rule:` line against that list. Two rules differ when some entry, output or run would come out differently under each, whatever files they stand in: git merges two such rules without a conflict. A rule whose source in `direction.md` says `kept over <v>` was answered for release `<v>`: leave out its pairs with `rule:` lines of `<v>` or before.
 
 **Ask once**, in one numbered message, when a pair differs or there are `edited:` files:
-- Each pair that differs: the user's rule and where it stands, the release's rule, and what would change, shown on one of their own entries or outputs. The answers: keep theirs, take the release's, or a mix you word for them. Preselected: keep theirs. Say that a rule they keep goes into `direction.md`, which no upgrade replaces.
-- Each edited file, for what in it is no rule of such a pair: merge their edits into the new Engine, or keep the release's version. Preselected: merge.
+- Each pair that differs: the user's rule and where it stands, the release's rule, and what would change, shown on one of their own entries or outputs. The answers: keep theirs, take the release's, or a mix you word for them. Preselected: keep theirs. Say that a rule they keep goes into `direction.md`, which no upgrade replaces, and leaves the other files of the Log that hold it.
+- Each edited file, for what in it is no rule of such a pair: merge their edits into the new Engine, or keep the release's version. Preselected: merge. A file whose every edit is a rule of such a pair is settled by that answer: say so instead of asking.
 
-With no pair that differs, ask nothing about rules, and say so in step 5's summary, with how many of the user's rules you compared.
+With no pair that differs, ask nothing about rules.
 
 **Write each answer about a rule:**
-- **Theirs, or a mix:** one line in `direction.md`, with its source: `(user, YYYY-MM-DD)`, the date of the rule's own source, else of this answer. A rule for the text of applications goes under `## Writing preferences for applications`, any other under `## Rules for the agent`, a heading you add at the end of the file when it is missing. It replaces the user's older line there. An Engine file that held the rule keeps the release's text in that place, so that the rule has one home.
-- **The release's:** the user's line leaves `direction.md` or their own file, and an Engine file keeps the release's text in that place.
+- **Theirs, or a mix:** one `- ` line in `direction.md`, with its source: `(user, YYYY-MM-DD; kept over <v>)`, the date the rule's own source gives, else today's, and `<v>` the release of the `rule:` line. A rule for the text of applications goes under `## Writing preferences for applications`, any other under `## Rules for the agent`, a heading you add at the end of the file when it is missing. It is the rule's one home: take its older wording out of every other place in the Log that held it (another section of `direction.md`, a file of their own), and leave the release's text in an Engine file.
+- **The release's:** take the user's rule out of every place in the Log that held it, and leave the release's text in an Engine file.
 - A rule outside the Log (your memory, a global instructions file) that the answer makes wrong: name it and where it stands, and change it on the user's yes.
 
 **Merge the Engine edits**, when there are `edited:` lines: `<py> -I <tool> reapply <root> <path>...` with the paths to merge (`--all` for every edited file); when the user keeps the release's version of every file, skip `reapply`. For each line it prints:
@@ -108,13 +110,13 @@ With no pair that differs, ask nothing about rules, and say so in step 5's summa
 - **`conflict: <path>: <n>`:** the file holds `<n>` conflicts between `<<<<<<< this Log` and `>>>>>>> <to>`. Show each to the user with both sides, write the text they choose, and remove the markers. A conflict that holds only a rule they already answered takes the release's text, with no second question; the same goes for a merged hunk.
 - **`review: <path>`:** the new release has no such file. Show the user their version (`git -C <root> show <start>:<path>`) and ask whether to keep it as their own file, written back at that path, or let it go.
 
-Then commit, when there were `edited:` files or an answer changed a file, with `--allow-empty` (every file may keep the release's version), as `upgrade: this Log's rules and Engine edits on Template <to>`, with the body `The upgrade to the released Template <to> (the upgrade mode), not an Engine change to review.`, and the files kept at the release's version listed in it (`Kept the release's version: <paths>`), so a later session can merge them from `git -C <root> show <start>:<path>`.
+Then, when there were `edited:` files or an answer changed a file, `git -C <root> add -A` and commit, with `--allow-empty` (every file may keep the release's version), as `upgrade: this Log's rules and Engine edits on Template <to>`, with the body `The upgrade to the released Template <to> (the upgrade mode), not an Engine change to review.`, and the files kept at the release's version listed in it (`Kept the release's version: <paths>`), so a later session can merge them from `git -C <root> show <start>:<path>`.
 
 Done when every `rule:` line has been compared with every place item 1 names, every pair that differs and every edited file has the user's answer, each rule they kept is a line of `direction.md`, `git -C <root> grep -n "^<<<<<<< this Log"` finds nothing, and `git -C <root> status --short` prints nothing.
 
 ## 5. The user's yes
 
-Show the user `git -C <root> log --oneline <start>..HEAD`, `git -C <root> diff --stat <start>..HEAD` and a short summary of what each step changed in the Log: per `step:`, its Engine files, the front-page text step 3 item 1 names and what its guide changed; then step 4's result: each rule kept, taken or mixed, or that none differed, and the Engine edits merged or kept. That is the whole summary: the plan message already told the user the rest. Ask them to read the full diff in their editor. Then:
+Show the user `git -C <root> log --oneline <start>..HEAD`, `git -C <root> diff --stat <start>..HEAD` and a short summary of what each step changed in the Log: per `step:`, its Engine files, the front-page text step 3 item 1 names and what its guide changed; then step 4's result: how many of the user's rules you compared, each one kept, mixed or given up, or that none differed, and the Engine edits merged or kept. The list of rule changes starts at 0.4.2, so for a Log from before 0.4.1 add that what the releases up to 0.4.1 changed was not compared, and that the Template's Releases page names it. That is the whole summary: the plan message already told the user the rest. Ask them to read the full diff in their editor. Then:
 - **Yes:** `git -C <root> push`.
 - **A change:** make it, commit it as `upgrade: <what changed>`, and show the log and stat again.
 - **Undo the whole upgrade:** on their explicit yes to dropping every commit since `start:`, `git -C <root> reset --hard <start>`; nothing else is lost, since the tree was clean at `start:`.
@@ -126,3 +128,5 @@ Done when the user has said yes and `git -C <root> rev-list --count '@{upstream}
 ## 6. Other machines and clones
 
 Tell the user what every other clone needs: `git -C <root> pull --ff-only`, then each machine step a guide of step 3 named (a guide says when one of its steps runs on every machine).
+
+When the plan printed `rule:` lines, say too that you compared only the rules you can read: another agent, or an agent on another machine, may hold rules for this Log in its own memory. The user can ask it to write them to `direction.md › Rules for the agent`, where every agent follows them.
