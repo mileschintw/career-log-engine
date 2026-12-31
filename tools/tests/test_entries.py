@@ -3118,6 +3118,8 @@ class ConsolidateHelpersTest(WriteLog):
                          "2031-04-20", *more)
 
     def test_diff_leaves_the_templates_comments_out_of_the_list(self):
+        self.write(BIG, self.read(BIG).replace("who you helped. -->", "who you helped. Sam said it saved 40%. -->"))
+        self.commit("a fact inside a comment")
         for path in (BIG, SOLO):
             self.write(path, re.sub(r"<!--.*?-->\n", "", self.read(path), flags=re.S))
         self.write(BIG, self.read(BIG).replace("## Context\nGAP:\n", "## Context\nWidgets jammed.\n"))
@@ -3126,7 +3128,8 @@ class ConsolidateHelpersTest(WriteLog):
         rules = [l for l in lines if l.startswith("rule: template comments: ")]
         self.assertEqual([r.split(": ")[2] for r in rules], [BIG, SOLO])
         review = self.read(".build/diff/2028-01-big.review.md")
-        self.assertNotIn("<!--", review)
+        self.assertEqual([l[2:60] for l in review.splitlines() if "<!--" in l],   # the user's words stay in the list
+                         ["<!-- Feedback received, disagreements, persuading or being"[:58]])
         self.assertIn("Widgets jammed.", review)
         self.assertIn("-<!-- ", self.read(".build/diff/2028-01-big.diff"))   # the full diff has them
 

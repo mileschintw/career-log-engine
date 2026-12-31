@@ -344,8 +344,9 @@ A text or wording that starts with `-` goes after `--`, with every flag before t
   - a `rule:` line for each kind of line the change list holds, saying what consolidate step 5's
     rules give it (DIFF_RULES): `rule: deleted and changed: ...` when a usual file has a deleted:
     or changed: line, `rule: moved: ...` when there is a moved: line, `rule: template comments:
-    <file>: <N> lines ...` for the deleted lines of the template's comments in an entry named (the
-    list and the review file leave them out, the diff file has them), and one `rule: other Log
+    <file>: <N> lines ...` for the deleted lines of comments in an entry named that are, word for
+    word, comments of entries/_template.md (the list and the review file leave them out, the diff
+    file has them), and one `rule: other Log
     file: <file>: ...` or `rule: not consolidate's to change: <file>: ...` per such heading;
   - `size: <file>: <N> tokens, <K> KB` for each entry and part named (tokens as `list` counts them);
   - `diff file: .build/diff/<entry's file name>.diff`, the full diff, nothing cut (rewritten on
@@ -789,7 +790,7 @@ WORDINGS = "stories/wordings"
 UNFINISHED = ("raw", "pending")
 MARKERS = ("raw", "pending", "core")   # the markers story-add writes
 TALKING_SECTIONS = ("Stories", "Opening", "Cue lines", "Follow-ups")   # a Talking points file's, in order
-MAX_CUE_LINES = 7         # a Talking points file's cue lines; detail beyond them goes to Likely questions
+MAX_CUE_LINES = 7         # a Talking points file's cue lines; detail beyond them stays in its section
 STORY_SPLIT = re.compile(r";\s+(?=\*\(|\[)")
 MARKER = re.compile(r"\*\(([^)*]+)\)\*\s*")
 LINK = re.compile(r'\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)(?:[ \t]+"([^"\n]*)")?\)')   # label, target, title
@@ -994,9 +995,9 @@ def cmd_check(root, today, consolidated=None):
         entries = [e for e in entries if e.path in consolidated]
         found = [f for f in found if set(f[0]) & set(consolidated)]
         notes = [n for n in notes if set(n[0]) & set(consolidated)]
-        openings = comment_openings(root)
+        known = comment_words(root, COMMENT_WORDS)
         for e in entries:
-            found += [((e.path,), line) for line in comment_findings(e, openings) + consolidated_findings(e)]
+            found += [((e.path,), line) for line in comment_findings(e, known) + consolidated_findings(e)]
     for _, line in found:
         print(line)
     for _, line in notes:
@@ -1175,21 +1176,21 @@ def shape_findings(e, targets, cutoff):
     return out
 
 
-def comment_openings(root):
-    """The first COMMENT_WORDS words of each comment in entries/_template.md."""
+def comment_words(root, n=None):
+    """The words of each comment in entries/_template.md, or its first n."""
     path = os.path.join(root, "entries", "_template.md")
     text = read(path) if os.path.isfile(path) else ""
-    return {tuple(c.split()[:COMMENT_WORDS]) for c in COMMENT.findall(text)}
+    return {tuple(c.split()[:n]) for c in COMMENT.findall(text)}
 
 
-def template_comments(text, openings):
-    """The matches of the template's comments in an entry's text."""
-    return [m for m in COMMENT.finditer(text) if tuple(m.group(1).split()[:COMMENT_WORDS]) in openings]
+def template_comments(text, known, n=None):
+    """The matches of the comments in an entry's text whose words, or first n, are in known (comment_words)."""
+    return [m for m in COMMENT.finditer(text) if tuple(m.group(1).split()[:n]) in known]
 
 
-def comment_findings(e, openings):
+def comment_findings(e, known):
     names = []
-    for m in template_comments(e.text, openings):
+    for m in template_comments(e.text, known, COMMENT_WORDS):
         above = [line[3:].strip() for _, line in lines_of(e.text[:m.start()]) if line.startswith("## ")]
         if not above or not section_empty(e.text, above[-1])[0]:
             names.append(above[-1] if above else "under the title")
@@ -3902,10 +3903,10 @@ def diff_blocks(out):
     return res
 
 
-def comment_lines(root, path, openings):
+def comment_lines(root, path, known):
     """The numbers of the lines of path in the index that hold nothing but a template comment."""
     text, out = "\n".join(file_lines(root, path, "")), set()
-    for m in template_comments(text, openings):
+    for m in template_comments(text, known):
         before, after = text[:m.start()].rpartition("\n")[2], text[m.end():].partition("\n")[0]
         if not before.strip() and not after.strip():
             first = text.count("\n", 0, m.start()) + 1
@@ -4218,8 +4219,8 @@ def cmd_diff(root, paths, paste):
     usual = set(paths) | set(USUAL)
     files = {p: [] for p in changed}   # each changed file's change-list lines, in the diff's order, then the untracked
     reviews = {p: [] for p in changed}   # and its review file's changes
-    openings = comment_openings(root)
-    comments = {(p, n) for p in paths for n in comment_lines(root, p, openings)}
+    known = comment_words(root)
+    comments = {(p, n) for p in paths for n in comment_lines(root, p, known)}
     for path, line, change in change_list(root, out, usual, comments):
         if line:
             files[path].append(line)
